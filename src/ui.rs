@@ -261,7 +261,11 @@ pub fn render(frame: &mut Frame<'_>, app: &AppState) {
     }
     if matches!(
         app.input_mode,
-        InputMode::TranscriptSearch | InputMode::Note | InputMode::WorkrefLink | InputMode::Snooze
+        InputMode::TranscriptSearch
+            | InputMode::Note
+            | InputMode::WorkrefLink
+            | InputMode::HandoffDelivery
+            | InputMode::Snooze
     ) {
         render_local_input_overlay(frame, app);
     }
@@ -329,6 +333,11 @@ fn render_registry(frame: &mut Frame<'_>, app: &AppState, area: Rect) {
             tr(app, "link work item", "关联事项"),
             display_input,
             tr(app, "Enter link · Esc cancel", "Enter 关联 · Esc 取消")
+        )),
+        InputMode::HandoffDelivery => Line::from(tr(
+            app,
+            "directed handoff · review recipient and confirm",
+            "定向交接 · 核对接收方后确认",
         )),
         InputMode::Composer => Line::from(tr(
             app,

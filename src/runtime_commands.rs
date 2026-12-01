@@ -56,6 +56,7 @@ pub(crate) fn action_for_command(app: &AppState, command: Command) -> Option<Act
         Command::Workspace => Action::OpenWorkspace,
         Command::Snooze => Action::BeginSnooze,
         Command::LinkWorkItem => Action::BeginWorkrefLink,
+        Command::DeliverHandoff => Action::BeginHandoffDelivery,
         Command::BeginHotSlotBind => Action::BeginHotSlotBind,
         Command::PageUp => {
             if app.view_kind() == ViewKind::Review {

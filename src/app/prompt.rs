@@ -37,7 +37,7 @@ impl PendingSubmissions {
         }
     }
 
-    fn begin(&mut self, thread_id: &ThreadId) -> Option<u64> {
+    pub(super) fn begin(&mut self, thread_id: &ThreadId) -> Option<u64> {
         if self.by_thread.contains_key(&thread_id.0)
             || self.awaiting_history.contains(&thread_id.0)
             || self.by_thread.len() + self.awaiting_history.len() >= MAX_PENDING
@@ -137,6 +137,7 @@ pub(super) fn fail(
     request_id: u64,
     error: String,
 ) -> Vec<Effect> {
+    state.handoff_prompt_failed(&thread_id, request_id);
     if state
         .prompt_submissions
         .finish(&thread_id, request_id)

@@ -148,6 +148,14 @@ pub(super) fn render_local_input_overlay(frame: &mut Frame<'_>, app: &AppState) 
                 )
             },
         ),
+        InputMode::HandoffDelivery => (
+            tr(app, " Directed session handoff ", " 定向会话交接 "),
+            tr(
+                app,
+                "KEY ALIAS summary or KEY #index; review then type SEND; Esc cancel",
+                "输入 KEY 别名 摘要 或 KEY #序号；核对后输入 SEND；Esc 取消",
+            ),
+        ),
         InputMode::Snooze => (
             tr(app, " Snooze ", " 稍后提醒 "),
             tr(
@@ -178,8 +186,15 @@ pub(super) fn render_local_input_overlay(frame: &mut Frame<'_>, app: &AppState) 
             )));
         }
     }
-    let height = lines.len().saturating_add(2).clamp(7, 14) as u16;
-    let area = centered_fixed(72, height, frame.area());
+    let area = if app.input_mode == InputMode::HandoffDelivery {
+        for line in app.handoff_preview_lines() {
+            lines.push(Line::from(sanitize_inline(&line)));
+        }
+        centered_fixed(frame.area().width, frame.area().height, frame.area())
+    } else {
+        let height = lines.len().saturating_add(2).clamp(7, 14) as u16;
+        centered_fixed(72, height, frame.area())
+    };
     frame.render_widget(Clear, area);
     frame.render_widget(
         Paragraph::new(lines)

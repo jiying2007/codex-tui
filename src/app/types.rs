@@ -39,6 +39,7 @@ pub enum InputMode {
     Snooze,
     Note,
     WorkrefLink,
+    HandoffDelivery,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,6 +108,7 @@ pub enum Action {
     OpenPlanningSelected,
     BeginSnooze,
     BeginWorkrefLink,
+    BeginHandoffDelivery,
     WorkrefLinkSubmissionRejected(String),
     TargetLookup(super::TargetLookupAction),
     OpenCommandPalette,
@@ -263,6 +265,18 @@ pub enum Effect {
     LinkWorkrefSession {
         key: String,
         session: crate::workref::SessionRef,
+    },
+    ReserveHandoff(Box<crate::workref::delivery::DeliveryIntent>),
+    SubmitHandoff {
+        thread_id: ThreadId,
+        request_id: u64,
+        text: String,
+        expected_cwd: String,
+    },
+    RecordHandoff {
+        intent: Box<crate::workref::delivery::DeliveryIntent>,
+        index: usize,
+        turn_id: String,
     },
     StartThread {
         cwd: String,

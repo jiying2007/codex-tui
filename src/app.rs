@@ -40,6 +40,7 @@ mod context_menu;
 mod forge_review;
 mod help_scroll;
 mod history_cache;
+mod handoff;
 mod lifecycle;
 mod local_edit;
 mod operator_scope;
@@ -133,6 +134,7 @@ pub struct AppState {
     operator_local: operator_scope::OperatorLocal,
     workref_link_intent: Option<workref_link::WorkrefLinkIntent>,
     pub workref_link_pending: bool,
+    handoff_state: handoff::HandoffState,
     /// Startup-only local manual references; never authorizes cross-Target actions.
     pub(crate) workref_ledger: Arc<WorkRefLedger>,
     /// Invalid/undecodable local G2/G3 state must not render as 'no links'.
