@@ -225,6 +225,7 @@
     "src/runtime_commands.rs": 95,
     "src/runtime_palette.rs": 89,
     "src/runtime_doctor.rs": 436,
+    "src/runtime_history.rs": 62,
     "src/render_performance.rs": 323,
     "src/runtime_cli.rs": 253,
     "src/runtime_store_worker.rs": 424,

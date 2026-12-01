@@ -22,6 +22,7 @@ mod runtime_commands;
 mod runtime_connection;
 mod runtime_doctor;
 mod runtime_external;
+mod runtime_history;
 mod runtime_input;
 mod runtime_local_edit;
 mod runtime_notifications;
@@ -613,6 +614,22 @@ fn drain_registry(
         changes.planning |= conversation_event_changes_planning(&event);
         changes.notification |= conversation_event_changes_notification(&event);
         changes.any = true;
+        if let Some(page) = runtime_history::conversation_event_page(&event)
+            && registry.matches_observed_scope(&app.backend_status)
+        {
+            if let Some(scope) = app.transcript_scope()
+                && let Some(error) = store.index_conversation_page(scope, page)
+            {
+                effects.extend(reduce(app, Action::MutationNotice(error)));
+            }
+            if let Some((target, home)) = app.handoff_observation_scope(page) {
+                effects.push(Effect::ObserveHandoff {
+                    target,
+                    home,
+                    page: Box::new(page.clone()),
+                });
+            }
+        }
         let action = match event {
             ConversationEvent::ThreadCreated {
                 thread_id,
@@ -624,39 +641,16 @@ fn drain_registry(
             ConversationEvent::ThreadLifecycleFailed { operation, error } => {
                 Action::ThreadLifecycleFailed { operation, error }
             }
-            ConversationEvent::Loaded(page) => {
-                if registry.matches_observed_scope(&app.backend_status)
-                    && let Some(scope) = app.transcript_scope()
-                    && let Some(error) = store.index_conversation_page(scope, &page)
-                {
-                    effects.extend(reduce(app, Action::MutationNotice(error)));
-                }
-                if let Some((target, home)) = app.handoff_observation_scope(&page) {
-                    effects.push(Effect::ObserveHandoff {
-                        target,
-                        home,
-                        page: Box::new(page.clone()),
-                    });
-                }
-                Action::ConversationLoaded(page)
-            }
+            ConversationEvent::Loaded(page) => Action::ConversationLoaded(page),
             ConversationEvent::OlderLoaded {
                 page,
                 turn_cursor,
                 item_cursor,
-            } => {
-                if registry.matches_observed_scope(&app.backend_status)
-                    && let Some(scope) = app.transcript_scope()
-                    && let Some(error) = store.index_conversation_page(scope, &page)
-                {
-                    effects.extend(reduce(app, Action::MutationNotice(error)));
-                }
-                Action::OlderConversationLoaded {
-                    page,
-                    turn_cursor,
-                    item_cursor,
-                }
-            }
+            } => Action::OlderConversationLoaded {
+                page,
+                turn_cursor,
+                item_cursor,
+            },
             ConversationEvent::OlderFailed {
                 thread_id,
                 turn_cursor,
@@ -675,12 +669,6 @@ fn drain_registry(
                 Action::TranscriptSearchLoaded(results)
             }
             ConversationEvent::TranscriptSearchJumpLoaded { page, item_id } => {
-                if registry.matches_observed_scope(&app.backend_status)
-                    && let Some(scope) = app.transcript_scope()
-                    && let Some(error) = store.index_conversation_page(scope, &page)
-                {
-                    effects.extend(reduce(app, Action::MutationNotice(error)));
-                }
                 Action::TranscriptSearchLoadedPage { page, item_id }
             }
             ConversationEvent::TranscriptSearchFailed { query, error } => {
