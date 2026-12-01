@@ -1158,7 +1158,9 @@ fn reduce_inner(state: &mut AppState, action: Action) -> Vec<Effect> {
             | InputMode::Note
             | InputMode::WorkrefLink
             | InputMode::HandoffDelivery => {
-                if state.input_mode != InputMode::HandoffDelivery || state.input_buffer.len() + character.len_utf8() <= 1024 {
+                if state.input_mode != InputMode::HandoffDelivery
+                    || state.input_buffer.len() + character.len_utf8() <= 1024
+                {
                     state.input_buffer.push(character);
                 }
                 if state.input_mode == InputMode::Search {
@@ -1193,7 +1195,9 @@ fn reduce_inner(state: &mut AppState, action: Action) -> Vec<Effect> {
                 | InputMode::Note
                 | InputMode::WorkrefLink
                 | InputMode::HandoffDelivery => {
-                    if state.input_mode != InputMode::HandoffDelivery || state.input_buffer.len().saturating_add(text.len()) <= 1024 {
+                    if state.input_mode != InputMode::HandoffDelivery
+                        || state.input_buffer.len().saturating_add(text.len()) <= 1024
+                    {
                         state.input_buffer.push_str(&text);
                     }
                     if state.input_mode == InputMode::Search {

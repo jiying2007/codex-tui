@@ -36,8 +36,18 @@ impl DeliveryIntent {
         bounded("handoff summary", &self.summary, 320)?;
         bounded("recipient CWD", &self.expected_cwd, 512)?;
         ensure!(
-            [&self.summary, &self.to.target_identity, &self.to.codex_home, &self.to.thread_id, &self.expected_cwd, &self.key, &self.from_alias, &self.to_alias]
-                .iter().all(|value| crate::text::sanitize_inline(value) == value.as_str()),
+            [
+                &self.summary,
+                &self.to.target_identity,
+                &self.to.codex_home,
+                &self.to.thread_id,
+                &self.expected_cwd,
+                &self.key,
+                &self.from_alias,
+                &self.to_alias
+            ]
+            .iter()
+            .all(|value| crate::text::sanitize_inline(value) == value.as_str()),
             "handoff contains unsafe or non-displayable text"
         );
         Ok(())
@@ -100,24 +110,55 @@ impl DeliveryIntent {
     }
 }
 
-pub fn native_terminal_state(page: &crate::conversation::ConversationPage, id: &str) -> Option<&'static str> {
-    match page.turns.iter().find(|turn| turn.id == id)?.status.as_str() {
+pub fn native_terminal_state(
+    page: &crate::conversation::ConversationPage,
+    id: &str,
+) -> Option<&'static str> {
+    match page
+        .turns
+        .iter()
+        .find(|turn| turn.id == id)?
+        .status
+        .as_str()
+    {
         "completed" => Some("completed"),
         "failed" | "interrupted" => Some("failed"),
         _ => None,
     }
 }
 
-fn terminal_observation(sessions: &std::collections::BTreeMap<String, SessionRef>, handoff: &HandoffRef, target: &str, home: &str, page: &crate::conversation::ConversationPage) -> Option<&'static str> {
+fn terminal_observation(
+    sessions: &std::collections::BTreeMap<String, SessionRef>,
+    handoff: &HandoffRef,
+    target: &str,
+    home: &str,
+    page: &crate::conversation::ConversationPage,
+) -> Option<&'static str> {
     let to = sessions.get(&handoff.to_alias)?;
-    if handoff.status != "submitted" || to.target_identity != target || to.codex_home != home || to.thread_id != page.thread_id.0 {
+    if handoff.status != "submitted"
+        || to.target_identity != target
+        || to.codex_home != home
+        || to.thread_id != page.thread_id.0
+    {
         return None;
     }
-    native_terminal_state(page, handoff.receipt.as_deref()?.strip_prefix("native-turn:")?)
+    native_terminal_state(
+        page,
+        handoff.receipt.as_deref()?.strip_prefix("native-turn:")?,
+    )
 }
 
-pub fn has_terminal_observation(ledger: &WorkRefLedger, target: &str, home: &str, page: &crate::conversation::ConversationPage) -> bool {
-    ledger.items.values().any(|item| item.handoffs.iter().any(|handoff| terminal_observation(&item.sessions, handoff, target, home, page).is_some()))
+pub fn has_terminal_observation(
+    ledger: &WorkRefLedger,
+    target: &str,
+    home: &str,
+    page: &crate::conversation::ConversationPage,
+) -> bool {
+    ledger.items.values().any(|item| {
+        item.handoffs.iter().any(|handoff| {
+            terminal_observation(&item.sessions, handoff, target, home, page).is_some()
+        })
+    })
 }
 
 /// Derive terminal observations only from the exact recipient and exact Turn.
@@ -131,7 +172,8 @@ pub fn observe_native_turns(
     let mut changed = false;
     for item in ledger.items.values_mut() {
         for handoff in &mut item.handoffs {
-            let Some(state) = terminal_observation(&item.sessions, handoff, target, home, page) else {
+            let Some(state) = terminal_observation(&item.sessions, handoff, target, home, page)
+            else {
                 continue;
             };
             handoff.status = state.into();
@@ -239,11 +281,31 @@ mod tests {
             next_turn_cursor: None,
             next_item_cursor: None,
         };
-        assert!(!observe_native_turns(&mut ledger, "target-b", "/home/b", &page));
+        assert!(!observe_native_turns(
+            &mut ledger,
+            "target-b",
+            "/home/b",
+            &page
+        ));
         page.turns[0].id = "turn-a".into();
-        assert!(!observe_native_turns(&mut ledger, "target-a", "/home/b", &page));
-        assert!(!observe_native_turns(&mut ledger, "target-b", "/home/a", &page));
-        assert!(observe_native_turns(&mut ledger, "target-b", "/home/b", &page));
+        assert!(!observe_native_turns(
+            &mut ledger,
+            "target-a",
+            "/home/b",
+            &page
+        ));
+        assert!(!observe_native_turns(
+            &mut ledger,
+            "target-b",
+            "/home/a",
+            &page
+        ));
+        assert!(observe_native_turns(
+            &mut ledger,
+            "target-b",
+            "/home/b",
+            &page
+        ));
         assert_eq!(ledger.items["TASK"].handoffs[index].status, "completed");
         assert_eq!(
             ledger.items["TASK"].handoffs[index].receipt.as_deref(),

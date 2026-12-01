@@ -75,7 +75,10 @@ impl AppState {
         let id = ThreadId::new(session.thread_id.clone());
         let thread = self.thread_by_id(&id)?;
         if thread.runtime != RuntimeStatus::Ready
-            || self.pending_requests.iter().any(|request| request.thread_id == id)
+            || self
+                .pending_requests
+                .iter()
+                .any(|request| request.thread_id == id)
             || thread.metadata.cwd.is_empty()
         {
             return None;
@@ -86,9 +89,10 @@ impl AppState {
             || self.git_context(&id).is_some_and(|context| {
                 context.cwd == *cwd
                     && context.error.is_none()
-                    && context.repo.as_ref().is_some_and(|repo| {
-                        repo.primary_root == session.repository
-                    })
+                    && context
+                        .repo
+                        .as_ref()
+                        .is_some_and(|repo| repo.primary_root == session.repository)
             });
         repo_matches.then(|| cwd.clone())
     }
@@ -127,7 +131,10 @@ impl AppState {
                 handoff.summary.clone(),
             )
         } else {
-            let mut matches = item.sessions.iter().filter(|(_, session)| is_origin(session));
+            let mut matches = item
+                .sessions
+                .iter()
+                .filter(|(_, session)| is_origin(session));
             let (alias, _) = matches
                 .next()
                 .ok_or_else(|| anyhow::anyhow!("selected source is not linked"))?;
@@ -150,9 +157,9 @@ impl AppState {
             is_origin(from) || is_origin(to),
             "select the linked source or exact recipient"
         );
-        let expected_cwd = self
-            .handoff_recipient_cwd(to)
-            .ok_or_else(|| anyhow::anyhow!("recipient not idle/visible in active Target/Home; locate it first"))?;
+        let expected_cwd = self.handoff_recipient_cwd(to).ok_or_else(|| {
+            anyhow::anyhow!("recipient not idle/visible in active Target/Home; locate it first")
+        })?;
         let intent = DeliveryIntent {
             key: key.into(),
             from_alias,
@@ -164,9 +171,10 @@ impl AppState {
         };
         intent.validate(&self.workref_ledger)?;
         anyhow::ensure!(
-            !item.handoffs.iter().any(|handoff| {
-                intent.matches(handoff) && handoff.status != "prepared"
-            }),
+            !item
+                .handoffs
+                .iter()
+                .any(|handoff| { intent.matches(handoff) && handoff.status != "prepared" }),
             "this handoff already has a receipt or uncertain outcome"
         );
         Ok(intent)
@@ -177,8 +185,9 @@ impl AppState {
     }
 
     fn handoff_origin_current(&self, origin: &ThreadId) -> bool {
-        self.selected_local_target()
-            .is_some_and(|source| source.kind == SourceKind::CodexThread && source.value == origin.0)
+        self.selected_local_target().is_some_and(|source| {
+            source.kind == SourceKind::CodexThread && source.value == origin.0
+        })
     }
 
     pub(super) fn commit_handoff_delivery(&mut self) -> Vec<Effect> {
@@ -203,7 +212,11 @@ impl AppState {
                     Err(error) => self.handoff_notice(error.to_string()),
                 }
             }
-            HandoffState::Preview { origin, intent, visible } => {
+            HandoffState::Preview {
+                origin,
+                intent,
+                visible,
+            } => {
                 if !visible.0.load(Ordering::Relaxed) || self.input_buffer != "SEND" {
                     self.handoff_notice("type SEND to confirm the displayed recipient and message");
                     return vec![];
@@ -253,7 +266,10 @@ impl AppState {
                 format!("Thread: {}", intent.to.thread_id),
                 format!("CWD: {}", intent.expected_cwd),
                 "Message (user-selected text only):".into(),
-                format!("[WorkRef {} / {} -> {}]", intent.key, intent.from_alias, intent.to_alias),
+                format!(
+                    "[WorkRef {} / {} -> {}]",
+                    intent.key, intent.from_alias, intent.to_alias
+                ),
                 intent.summary.clone(),
                 "SEND = one native turn; no automatic retry or steering".into(),
             ];
@@ -295,13 +311,18 @@ impl AppState {
         };
         self.install_workrefs(Some(ledger));
         if self.should_quit
-            || self.handoff_recipient_cwd(&intent.to).as_deref() != Some(intent.expected_cwd.as_str())
+            || self.handoff_recipient_cwd(&intent.to).as_deref()
+                != Some(intent.expected_cwd.as_str())
             || intent.validate(&self.workref_ledger).is_err()
-            || !self.workref_ledger.items.get(&intent.key).is_some_and(|item| {
-                item.handoffs.get(index).is_some_and(|handoff| {
-                    intent.matches(handoff) && handoff.status == "unknown"
+            || !self
+                .workref_ledger
+                .items
+                .get(&intent.key)
+                .is_some_and(|item| {
+                    item.handoffs.get(index).is_some_and(|handoff| {
+                        intent.matches(handoff) && handoff.status == "unknown"
+                    })
                 })
-            })
         {
             self.handoff_state = HandoffState::Idle;
             self.handoff_notice("reservation retained as unknown; target changed; no send");
@@ -359,7 +380,10 @@ impl AppState {
             index: *index,
             turn_id: turn_id.clone(),
         };
-        self.handoff_state = HandoffState::Recording { intent: intent.clone(), turn_id };
+        self.handoff_state = HandoffState::Recording {
+            intent: intent.clone(),
+            turn_id,
+        };
         Some(effect)
     }
 
@@ -380,7 +404,9 @@ impl AppState {
                 self.install_workrefs(Some(ledger));
                 if matches!(self.handoff_state, HandoffState::Recording { .. }) {
                     self.handoff_state = HandoffState::Idle;
-                    self.handoff_notice("native Turn receipt saved; task completion not established");
+                    self.handoff_notice(
+                        "native Turn receipt saved; task completion not established",
+                    );
                 }
             }
             Err(error) => self.handoff_storage_uncertain(&error),
@@ -396,8 +422,13 @@ impl AppState {
 
     pub(super) fn handoff_scope_changed(&mut self) {
         let stale = match &self.handoff_state {
-            HandoffState::Sending { intent, .. } => self.workref_scope_identity().as_ref()
-                != Some(&(intent.to.target_identity.clone(), intent.to.codex_home.clone())),
+            HandoffState::Sending { intent, .. } => {
+                self.workref_scope_identity().as_ref()
+                    != Some(&(
+                        intent.to.target_identity.clone(),
+                        intent.to.codex_home.clone(),
+                    ))
+            }
             _ => false,
         };
         if stale {
@@ -418,7 +449,9 @@ impl AppState {
             self.input_mode = InputMode::Normal;
             self.input_buffer.clear();
         }
-        self.handoff_notice(format!("handoff local outcome unconfirmed; inspect SQLite before retry: {error}"));
+        self.handoff_notice(format!(
+            "handoff local outcome unconfirmed; inspect SQLite before retry: {error}"
+        ));
     }
 
     /// Completion observation is read-only until the existing store worker commits.
@@ -431,8 +464,14 @@ impl AppState {
             if intent.to.target_identity == target && intent.to.codex_home == home
                 && intent.to.thread_id == page.thread_id.0
                 && crate::workref::delivery::native_terminal_state(page, turn_id).is_some());
-        (recording || crate::workref::delivery::has_terminal_observation(&self.workref_ledger, &target, &home, page))
-            .then_some((target, home))
+        (recording
+            || crate::workref::delivery::has_terminal_observation(
+                &self.workref_ledger,
+                &target,
+                &home,
+                page,
+            ))
+        .then_some((target, home))
     }
 }
 
@@ -458,23 +497,38 @@ mod tests {
         app.backend_status = status;
         app.bind_operator_status();
         let mut ledger = WorkRefLedger::default();
-        ledger.add_item(
-            "BUG17".into(),
-            WorkItem::new("local-draft".into(), "robot".into(), "technical".into(), "BUG17".into(), None).unwrap(),
-        ).unwrap();
+        ledger
+            .add_item(
+                "BUG17".into(),
+                WorkItem::new(
+                    "local-draft".into(),
+                    "robot".into(),
+                    "technical".into(),
+                    "BUG17".into(),
+                    None,
+                )
+                .unwrap(),
+            )
+            .unwrap();
         app.install_workrefs(Some(ledger.clone()));
         let (target_identity, codex_home) = app.workref_scope_identity().unwrap();
         for (index, alias) in ["soc", "mcu"].into_iter().enumerate() {
             let thread = &mut app.threads[index];
             thread.runtime = RuntimeStatus::Ready;
             thread.metadata.cwd = format!("/repo/{alias}");
-            ledger.add_session("BUG17", alias.into(), SessionRef {
-                target_identity: target_identity.clone(),
-                codex_home: codex_home.clone(),
-                thread_id: thread.id.0.clone(),
-                repository: thread.metadata.cwd.clone(),
-                role: "development".into(),
-            }).unwrap();
+            ledger
+                .add_session(
+                    "BUG17",
+                    alias.into(),
+                    SessionRef {
+                        target_identity: target_identity.clone(),
+                        codex_home: codex_home.clone(),
+                        thread_id: thread.id.0.clone(),
+                        repository: thread.metadata.cwd.clone(),
+                        role: "development".into(),
+                    },
+                )
+                .unwrap();
         }
         app.view = View::Thread(app.threads[0].id.clone());
         app.install_workrefs(Some(ledger));
@@ -496,25 +550,45 @@ mod tests {
         assert!(reduce(&mut app, Action::CommitInput).is_empty());
         app.set_handoff_preview_visible(true);
         let effects = reduce(&mut app, Action::CommitInput);
-        let intent = effects.into_iter().find_map(|effect| match effect {
-            Effect::ReserveHandoff(intent) => Some(intent),
-            _ => None,
-        }).expect("reservation, not a native send");
+        let intent = effects
+            .into_iter()
+            .find_map(|effect| match effect {
+                Effect::ReserveHandoff(intent) => Some(intent),
+                _ => None,
+            })
+            .expect("reservation, not a native send");
         let mut ledger = app.workref_ledger.as_ref().clone();
         let index = intent.reserve(&mut ledger).unwrap();
         let effects = app.finish_handoff_reservation(intent.clone(), Ok((ledger, index)));
-        let (thread, request_id) = effects.into_iter().find_map(|effect| match effect {
-            Effect::SubmitHandoff { thread_id, request_id, expected_cwd, text } => {
-                assert_eq!(expected_cwd, "/repo/mcu");
-                assert_eq!(text, intent.message());
-                Some((thread_id, request_id))
-            }
-            _ => None,
-        }).expect("send after storage receipt");
+        let (thread, request_id) = effects
+            .into_iter()
+            .find_map(|effect| match effect {
+                Effect::SubmitHandoff {
+                    thread_id,
+                    request_id,
+                    expected_cwd,
+                    text,
+                } => {
+                    assert_eq!(expected_cwd, "/repo/mcu");
+                    assert_eq!(text, intent.message());
+                    Some((thread_id, request_id))
+                }
+                _ => None,
+            })
+            .expect("send after storage receipt");
         assert_eq!(thread, app.threads[1].id);
-        assert!(app.finish_handoff_reservation(intent.clone(), Err("duplicate".into())).is_empty());
-        assert!(app.handoff_native_receipt(&thread, request_id + 1, "wrong".into()).is_none());
-        assert!(matches!(app.handoff_native_receipt(&thread, request_id, "turn-a".into()), Some(Effect::RecordHandoff { .. })));
+        assert!(
+            app.finish_handoff_reservation(intent.clone(), Err("duplicate".into()))
+                .is_empty()
+        );
+        assert!(
+            app.handoff_native_receipt(&thread, request_id + 1, "wrong".into())
+                .is_none()
+        );
+        assert!(matches!(
+            app.handoff_native_receipt(&thread, request_id, "turn-a".into()),
+            Some(Effect::RecordHandoff { .. })
+        ));
     }
 
     #[test]

@@ -195,7 +195,9 @@ impl StoreWorker {
                         result: Err(error), ..
                     }
                     | StoreEvent::HandoffRecorded(Err(error))
-                    | StoreEvent::HandoffObserved(Err(error)) if error.starts_with("SQLite workref") => {
+                    | StoreEvent::HandoffObserved(Err(error))
+                        if error.starts_with("SQLite workref") =>
+                    {
                         self.error = Some(error.clone());
                     }
                     StoreEvent::WorkrefLinked {
@@ -225,7 +227,9 @@ impl StoreWorker {
                     result: Err(error), ..
                 }
                 | StoreEvent::HandoffRecorded(Err(error))
-                | StoreEvent::HandoffObserved(Err(error)) if error.starts_with("SQLite workref") => {
+                | StoreEvent::HandoffObserved(Err(error))
+                    if error.starts_with("SQLite workref") =>
+                {
                     failure.get_or_insert(error);
                 }
                 StoreEvent::WorkrefLinked {

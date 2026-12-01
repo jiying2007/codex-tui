@@ -1701,7 +1701,10 @@ fn verify_handoff_recipient(
         metadata.pointer("/thread/id").and_then(Value::as_str) == Some(thread_id.0.as_str())
             && !expected_cwd.is_empty()
             && metadata.pointer("/thread/cwd").and_then(Value::as_str) == Some(expected_cwd)
-            && metadata.pointer("/thread/status/type").and_then(Value::as_str) == Some("idle"),
+            && metadata
+                .pointer("/thread/status/type")
+                .and_then(Value::as_str)
+                == Some("idle"),
         "handoff recipient identity/CWD/idle state changed; no native turn submitted"
     );
     Ok(())

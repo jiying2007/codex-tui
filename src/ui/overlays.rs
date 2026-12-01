@@ -353,7 +353,9 @@ fn render_handoff_overlay(frame: &mut Frame<'_>, app: &AppState) {
     let fits = width >= 20 && wrapped.len() <= usize::from(area.height.saturating_sub(2));
     app.set_handoff_preview_visible(fits);
     if !fits {
-        wrapped = vec![Line::from("Resize terminal to see the complete preview. SEND disabled.")];
+        wrapped = vec![Line::from(
+            "Resize terminal to see the complete preview. SEND disabled.",
+        )];
     }
     frame.render_widget(Clear, area);
     frame.render_widget(
