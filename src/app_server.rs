@@ -218,6 +218,12 @@ pub enum BackendCommand {
         text: String,
         active_turn_id: Option<String>,
     },
+    SubmitHandoff {
+        thread_id: ThreadId,
+        request_id: u64,
+        text: String,
+        expected_cwd: String,
+    },
     InterruptTurn {
         thread_id: ThreadId,
         turn_id: String,
@@ -361,6 +367,24 @@ impl RegistryHandle {
         })
     }
 
+    /// One explicitly confirmed handoff, never an implicit steer of active work.
+    pub fn submit_handoff(
+        &self,
+        observed: &BackendStatus,
+        thread_id: ThreadId,
+        request_id: u64,
+        text: String,
+        expected_cwd: String,
+    ) -> Result<()> {
+        self.verify_observed_thread(observed, &thread_id)?;
+        self.send_command(BackendCommand::SubmitHandoff {
+            thread_id,
+            request_id,
+            text,
+            expected_cwd,
+        })
+    }
+
     pub fn interrupt_turn(&self, thread_id: ThreadId, turn_id: String) -> Result<()> {
         self.send_command(BackendCommand::InterruptTurn { thread_id, turn_id })
     }
@@ -390,7 +414,8 @@ impl RegistryHandle {
         let watch = match &command {
             BackendCommand::LoadConversation(id)
             | BackendCommand::LoadOlderConversation { thread_id: id, .. }
-            | BackendCommand::SubmitPrompt { thread_id: id, .. } => {
+            | BackendCommand::SubmitPrompt { thread_id: id, .. }
+            | BackendCommand::SubmitHandoff { thread_id: id, .. } => {
                 Some((&self.history_watches, id.0.clone()))
             }
             BackendCommand::JumpToTranscriptHit(hit) => {
@@ -1068,6 +1093,51 @@ async fn run_registry_actor(
                             }
                         }
                     }
+                    BackendCommand::SubmitHandoff {
+                        thread_id,
+                        request_id,
+                        text,
+                        expected_cwd,
+                    } => {
+                        match submit_handoff(
+                            &mut rpc,
+                            &mut threads,
+                            &thread_id,
+                            text,
+                            &expected_cwd,
+                        )
+                        .await
+                        {
+                            Ok(turn_id) => {
+                                send_conversation_event(
+                                    &conversation_tx,
+                                    ConversationEvent::PromptSubmitted {
+                                        thread_id: thread_id.clone(),
+                                        request_id,
+                                        turn_id,
+                                    },
+                                )
+                                .await;
+                                emit_conversation_load(
+                                    &mut rpc,
+                                    thread_id,
+                                    &conversation_tx,
+                                )
+                                .await;
+                            }
+                            Err(error) => {
+                                send_conversation_event(
+                                    &conversation_tx,
+                                    ConversationEvent::PromptFailed {
+                                        thread_id,
+                                        request_id,
+                                        error: error.to_string(),
+                                    },
+                                )
+                                .await;
+                            }
+                        }
+                    }
                     BackendCommand::InterruptTurn { thread_id, turn_id } => {
                         match interrupt_turn(&mut rpc, &thread_id, &turn_id).await {
                             Ok(()) => {
@@ -1620,6 +1690,42 @@ async fn emit_conversation_load(
             .await;
         }
     }
+}
+
+fn verify_handoff_recipient(
+    metadata: &Value,
+    thread_id: &ThreadId,
+    expected_cwd: &str,
+) -> Result<()> {
+    anyhow::ensure!(
+        metadata.pointer("/thread/id").and_then(Value::as_str) == Some(thread_id.0.as_str())
+            && !expected_cwd.is_empty()
+            && metadata.pointer("/thread/cwd").and_then(Value::as_str) == Some(expected_cwd)
+            && metadata.pointer("/thread/status/type").and_then(Value::as_str) == Some("idle"),
+        "handoff recipient identity/CWD/idle state changed; no native turn submitted"
+    );
+    Ok(())
+}
+
+async fn submit_handoff(
+    rpc: &mut RpcSession,
+    threads: &mut BTreeMap<String, ThreadSummary>,
+    thread_id: &ThreadId,
+    text: String,
+    expected_cwd: &str,
+) -> Result<String> {
+    rpc.ensure_subscribed(thread_id).await?;
+    let metadata = rpc
+        .request(
+            "thread/read",
+            json!({"threadId": thread_id.0, "includeTurns": false}),
+        )
+        .await
+        .context("revalidate handoff recipient")?;
+    verify_handoff_recipient(&metadata, thread_id, expected_cwd)?;
+    // The server owns turn/start. There is no claimed atomic compare-and-set
+    // between thread/read and turn/start; never fall back to turn/steer.
+    submit_prompt(rpc, threads, thread_id, text, None).await
 }
 
 async fn submit_prompt(

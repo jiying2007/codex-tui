@@ -355,7 +355,13 @@ async fn run_app(fake_mode: bool, target_override: Option<&str>) -> Result<()> {
                 let Some(event) = services.store.try_event() else {
                     break;
                 };
-                planning_dirty |= runtime_local_edit::apply_event(&mut app, event);
+                match event {
+                    StoreEvent::HandoffReserved { intent, result } => {
+                        let effects = app.finish_handoff_reservation(intent, result);
+                        apply_effects(&mut app, registry.as_ref(), &mut services, effects)?;
+                    }
+                    other => planning_dirty |= runtime_local_edit::apply_event(&mut app, other),
+                }
                 needs_render = true;
             }
 
@@ -625,6 +631,14 @@ fn drain_registry(
                 {
                     effects.extend(reduce(app, Action::MutationNotice(error)));
                 }
+                if let Some((target, home)) = app.handoff_observation_scope(&page) {
+                    let observation = page.clone();
+                    if let Err(error) = store.submit(move |store| {
+                        StoreEvent::HandoffObserved(store.observe_handoff(&target, &home, &observation))
+                    }) {
+                        effects.extend(reduce(app, Action::MutationNotice(error)));
+                    }
+                }
                 Action::ConversationLoaded(page)
             }
             ConversationEvent::OlderLoaded {
@@ -688,11 +702,16 @@ fn drain_registry(
             ConversationEvent::PromptSubmitted {
                 thread_id,
                 request_id,
-                ..
-            } => Action::PromptSubmitted {
-                thread_id,
-                request_id,
-            },
+                turn_id,
+            } => {
+                if let Some(effect) = app.handoff_native_receipt(&thread_id, request_id, turn_id) {
+                    effects.push(effect);
+                }
+                Action::PromptSubmitted {
+                    thread_id,
+                    request_id,
+                }
+            }
             ConversationEvent::PromptFailed {
                 thread_id,
                 request_id,
@@ -1069,6 +1088,48 @@ fn apply_effects(
                             )
                         )),
                     );
+                }
+            }
+            Effect::ReserveHandoff(intent) => {
+                if let Err(error) = store.submit(move |store| {
+                    let result = store.reserve_handoff(&intent);
+                    StoreEvent::HandoffReserved { intent, result }
+                }) {
+                    app.handoff_storage_uncertain(&error);
+                }
+            }
+            Effect::SubmitHandoff {
+                thread_id,
+                request_id,
+                text,
+                expected_cwd,
+            } => {
+                let result = match registry {
+                    Some(handle) => handle.submit_handoff(
+                        &app.backend_status,
+                        thread_id.clone(),
+                        request_id,
+                        text,
+                        expected_cwd,
+                    ),
+                    None => Err(anyhow::anyhow!("native backend unavailable")),
+                };
+                if let Err(error) = result {
+                    reduce(
+                        app,
+                        Action::PromptFailed {
+                            thread_id,
+                            request_id,
+                            error: error.to_string(),
+                        },
+                    );
+                }
+            }
+            Effect::RecordHandoff { intent, index, turn_id } => {
+                if let Err(error) = store.submit(move |store| {
+                    StoreEvent::HandoffRecorded(store.record_handoff(&intent, index, &turn_id))
+                }) {
+                    app.handoff_storage_uncertain(&error);
                 }
             }
             Effect::LinkWorkrefSession { key, session } => {

@@ -365,9 +365,26 @@ impl AppState {
         }
     }
 
+    pub fn finish_handoff_observation(&mut self, result: Result<WorkRefLedger, String>) {
+        match result {
+            Ok(ledger) => self.install_workrefs(Some(ledger)),
+            Err(error) => self.handoff_storage_uncertain(&error),
+        }
+    }
+
+    pub fn handoff_worker_stopped(&mut self, error: &str) {
+        if !matches!(self.handoff_state, HandoffState::Idle) {
+            self.handoff_storage_uncertain(error);
+        }
+    }
+
     pub fn handoff_storage_uncertain(&mut self, error: &str) {
         self.handoff_state = HandoffState::Idle;
         self.install_workrefs(None);
+        if self.input_mode == InputMode::HandoffDelivery {
+            self.input_mode = InputMode::Normal;
+            self.input_buffer.clear();
+        }
         self.handoff_notice(format!("handoff local outcome unconfirmed; inspect SQLite before retry: {error}"));
     }
 

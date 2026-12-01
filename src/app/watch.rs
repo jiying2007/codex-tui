@@ -11,7 +11,8 @@ pub(super) fn reconcile(state: &mut AppState, mut effects: Vec<Effect>) -> Vec<E
         match effect {
             Effect::LoadConversation(id)
             | Effect::LoadOlderConversation { thread_id: id, .. }
-            | Effect::SubmitPrompt { thread_id: id, .. } => {
+            | Effect::SubmitPrompt { thread_id: id, .. }
+            | Effect::SubmitHandoff { thread_id: id, .. } => {
                 track_watch(state, id);
             }
             Effect::JumpToTranscriptHit(hit) => {

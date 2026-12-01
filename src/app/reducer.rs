@@ -55,6 +55,7 @@ pub fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
                 | Effect::LoadOlderConversation { .. }
                 | Effect::JumpToTranscriptHit(_)
                 | Effect::SubmitPrompt { .. }
+                | Effect::SubmitHandoff { .. }
                 | Effect::StopWatchingConversation(_)
         )
     });
