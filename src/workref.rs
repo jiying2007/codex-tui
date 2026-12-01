@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub mod cli;
+pub mod delivery;
 #[cfg(test)]
 mod tests;
 
@@ -329,7 +330,14 @@ impl HandoffRef {
         one_of(
             "handoff status",
             &self.status,
-            &["prepared", "acknowledged", "unknown"],
+            &[
+                "prepared",
+                "acknowledged",
+                "unknown",
+                "submitted",
+                "completed",
+                "failed",
+            ],
         )?;
         if self.status == "acknowledged" {
             safe_reference(
@@ -337,10 +345,17 @@ impl HandoffRef {
                 self.receipt.as_deref().unwrap_or(""),
                 2048,
             )?;
+        } else if matches!(self.status.as_str(), "submitted" | "completed" | "failed") {
+            let turn = self
+                .receipt
+                .as_deref()
+                .and_then(|value| value.strip_prefix("native-turn:"))
+                .unwrap_or("");
+            bounded("native turn receipt", turn, 160)?;
         } else {
             ensure!(
                 self.receipt.is_none(),
-                "receipt only valid for an acknowledged handoff"
+                "receipt only valid for an acknowledged or natively submitted handoff"
             );
         }
         Ok(())
@@ -461,7 +476,7 @@ impl WorkRefLedger {
             .ok_or_else(|| anyhow::anyhow!("handoff index not found"))?;
         safe_reference("manual acknowledgment receipt", &receipt, 2048)?;
         ensure!(
-            handoff.status == "prepared"
+            matches!(handoff.status.as_str(), "prepared" | "unknown")
                 || (handoff.status == "acknowledged"
                     && handoff.receipt.as_deref() == Some(receipt.as_str())),
             "cannot overwrite a finalized handoff receipt"
