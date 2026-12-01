@@ -13,6 +13,7 @@ pub(super) enum HandoffState {
     Preview {
         origin: ThreadId,
         intent: Box<DeliveryIntent>,
+        visible: std::cell::Cell<bool>,
     },
     Reserving(Box<DeliveryIntent>),
     Sending {
@@ -20,7 +21,10 @@ pub(super) enum HandoffState {
         index: usize,
         request_id: u64,
     },
-    Recording,
+    Recording {
+        intent: Box<DeliveryIntent>,
+        turn_id: String,
+    },
 }
 
 impl AppState {
@@ -182,14 +186,15 @@ impl AppState {
                         self.handoff_state = HandoffState::Preview {
                             origin,
                             intent: Box::new(intent),
+                            visible: std::cell::Cell::new(false),
                         };
                         self.input_buffer.clear();
                     }
                     Err(error) => self.handoff_notice(error.to_string()),
                 }
             }
-            HandoffState::Preview { origin, intent } => {
-                if self.input_buffer != "SEND" {
+            HandoffState::Preview { origin, intent, visible } => {
+                if !visible.get() || self.input_buffer != "SEND" {
                     self.handoff_notice("type SEND to confirm the displayed recipient and message");
                     return vec![];
                 }
@@ -223,6 +228,12 @@ impl AppState {
         }
     }
 
+    pub(crate) fn set_handoff_preview_visible(&self, value: bool) {
+        if let HandoffState::Preview { visible, .. } = &self.handoff_state {
+            visible.set(value);
+        }
+    }
+
     pub fn handoff_preview_lines(&self) -> Vec<String> {
         if let HandoffState::Preview { intent, .. } = &self.handoff_state {
             return vec![
@@ -232,7 +243,8 @@ impl AppState {
                 format!("Thread: {}", intent.to.thread_id),
                 format!("CWD: {}", intent.expected_cwd),
                 "Message (user-selected text only):".into(),
-                intent.message(),
+                format!("[WorkRef {} / {} -> {}]", intent.key, intent.from_alias, intent.to_alias),
+                intent.summary.clone(),
                 "SEND = one native turn; no automatic retry or steering".into(),
             ];
         }
@@ -305,7 +317,7 @@ impl AppState {
             request_id,
         };
         self.handoff_notice("handoff reserved; waiting for native Turn receipt");
-        vec![effect]
+        super::watch::reconcile(self, vec![effect])
     }
 
     pub fn handoff_native_receipt(
@@ -335,9 +347,9 @@ impl AppState {
         let effect = Effect::RecordHandoff {
             intent: intent.clone(),
             index: *index,
-            turn_id,
+            turn_id: turn_id.clone(),
         };
-        self.handoff_state = HandoffState::Recording;
+        self.handoff_state = HandoffState::Recording { intent: intent.clone(), turn_id };
         Some(effect)
     }
 
@@ -356,7 +368,7 @@ impl AppState {
         match result {
             Ok(ledger) => {
                 self.install_workrefs(Some(ledger));
-                if matches!(self.handoff_state, HandoffState::Recording) {
+                if matches!(self.handoff_state, HandoffState::Recording { .. }) {
                     self.handoff_state = HandoffState::Idle;
                     self.handoff_notice("native Turn receipt saved; task completion not established");
                 }
@@ -369,6 +381,17 @@ impl AppState {
         match result {
             Ok(ledger) => self.install_workrefs(Some(ledger)),
             Err(error) => self.handoff_storage_uncertain(&error),
+        }
+    }
+
+    pub(super) fn handoff_scope_changed(&mut self) {
+        let stale = match &self.handoff_state {
+            HandoffState::Sending { intent, .. } => self.workref_scope_identity().as_ref()
+                != Some(&(intent.to.target_identity.clone(), intent.to.codex_home.clone())),
+            _ => false,
+        };
+        if stale {
+            self.handoff_storage_uncertain("recipient scope changed while awaiting native receipt");
         }
     }
 
@@ -394,8 +417,11 @@ impl AppState {
         page: &crate::conversation::ConversationPage,
     ) -> Option<(String, String)> {
         let (target, home) = self.workref_scope_identity()?;
-        let mut snapshot = self.workref_ledger.as_ref().clone();
-        crate::workref::delivery::observe_native_turns(&mut snapshot, &target, &home, page)
+        let recording = matches!(&self.handoff_state, HandoffState::Recording { intent, turn_id }
+            if intent.to.target_identity == target && intent.to.codex_home == home
+                && intent.to.thread_id == page.thread_id.0
+                && crate::workref::delivery::native_terminal_state(page, turn_id).is_some());
+        (recording || crate::workref::delivery::has_terminal_observation(&self.workref_ledger, &target, &home, page))
             .then_some((target, home))
     }
 }

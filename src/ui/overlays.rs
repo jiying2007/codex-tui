@@ -115,6 +115,10 @@ pub(super) fn render_context_actions(frame: &mut Frame<'_>, app: &AppState) {
 }
 
 pub(super) fn render_local_input_overlay(frame: &mut Frame<'_>, app: &AppState) {
+    if app.input_mode == InputMode::HandoffDelivery {
+        render_handoff_overlay(frame, app);
+        return;
+    }
     let (title, hint) = match app.input_mode {
         InputMode::TranscriptSearch => (
             tr(app, " Search transcript history ", " 搜索会话全文 "),
@@ -148,14 +152,6 @@ pub(super) fn render_local_input_overlay(frame: &mut Frame<'_>, app: &AppState) 
                 )
             },
         ),
-        InputMode::HandoffDelivery => (
-            tr(app, " Directed session handoff ", " 定向会话交接 "),
-            tr(
-                app,
-                "KEY ALIAS summary or KEY #index; review then type SEND; Esc cancel",
-                "输入 KEY 别名 摘要 或 KEY #序号；核对后输入 SEND；Esc 取消",
-            ),
-        ),
         InputMode::Snooze => (
             tr(app, " Snooze ", " 稍后提醒 "),
             tr(
@@ -186,15 +182,8 @@ pub(super) fn render_local_input_overlay(frame: &mut Frame<'_>, app: &AppState) 
             )));
         }
     }
-    let area = if app.input_mode == InputMode::HandoffDelivery {
-        for line in app.handoff_preview_lines() {
-            lines.push(Line::from(sanitize_inline(&line)));
-        }
-        centered_fixed(frame.area().width, frame.area().height, frame.area())
-    } else {
-        let height = lines.len().saturating_add(2).clamp(7, 14) as u16;
-        centered_fixed(72, height, frame.area())
-    };
+    let height = lines.len().saturating_add(2).clamp(7, 14) as u16;
+    let area = centered_fixed(72, height, frame.area());
     frame.render_widget(Clear, area);
     frame.render_widget(
         Paragraph::new(lines)
@@ -332,4 +321,43 @@ fn centered_fixed(width: u16, height: u16, area: Rect) -> Rect {
         width,
         height,
     }
+}
+
+/// Do not authorize a SEND whose exact preview cannot fit on the terminal.
+fn render_handoff_overlay(frame: &mut Frame<'_>, app: &AppState) {
+    use crate::text::display_width;
+    use unicode_segmentation::UnicodeSegmentation;
+    let area = frame.area();
+    let width = usize::from(area.width.saturating_sub(2));
+    let mut lines = vec![
+        format!("> {}", app.input_buffer),
+        "KEY ALIAS summary / KEY #index; review then SEND; Esc cancel".into(),
+    ];
+    lines.extend(app.handoff_preview_lines());
+    let mut wrapped = Vec::new();
+    for value in lines {
+        let text = sanitize_inline(&value);
+        let mut line = String::new();
+        let mut used = 0;
+        for grapheme in text.graphemes(true) {
+            let columns = display_width(grapheme);
+            if used + columns > width && !line.is_empty() {
+                wrapped.push(Line::from(std::mem::take(&mut line)));
+                used = 0;
+            }
+            line.push_str(grapheme);
+            used += columns;
+        }
+        wrapped.push(Line::from(line));
+    }
+    let fits = width >= 20 && wrapped.len() <= usize::from(area.height.saturating_sub(2));
+    app.set_handoff_preview_visible(fits);
+    if !fits {
+        wrapped = vec![Line::from("Resize terminal to see the complete preview. SEND disabled.")];
+    }
+    frame.render_widget(Clear, area);
+    frame.render_widget(
+        Paragraph::new(wrapped).block(Block::bordered().title(" Directed handoff / 定向交接 ")),
+        area,
+    );
 }

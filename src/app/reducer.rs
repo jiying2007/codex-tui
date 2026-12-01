@@ -142,6 +142,7 @@ fn reduce_inner(state: &mut AppState, action: Action) -> Vec<Effect> {
             }
             state.backend_status = status;
             state.bind_operator_status();
+            state.handoff_scope_changed();
         }
         Action::RefreshGitProjections => {
             return refresh_git_projections(state);
@@ -1157,7 +1158,9 @@ fn reduce_inner(state: &mut AppState, action: Action) -> Vec<Effect> {
             | InputMode::Note
             | InputMode::WorkrefLink
             | InputMode::HandoffDelivery => {
-                state.input_buffer.push(character);
+                if state.input_mode != InputMode::HandoffDelivery || state.input_buffer.len() + character.len_utf8() <= 1024 {
+                    state.input_buffer.push(character);
+                }
                 if state.input_mode == InputMode::Search {
                     state.filter.clone_from(&state.input_buffer);
                     if filter_requires_locality(&state.filter) {
@@ -1190,7 +1193,9 @@ fn reduce_inner(state: &mut AppState, action: Action) -> Vec<Effect> {
                 | InputMode::Note
                 | InputMode::WorkrefLink
                 | InputMode::HandoffDelivery => {
-                    state.input_buffer.push_str(&text);
+                    if state.input_mode != InputMode::HandoffDelivery || state.input_buffer.len().saturating_add(text.len()) <= 1024 {
+                        state.input_buffer.push_str(&text);
+                    }
                     if state.input_mode == InputMode::Search {
                         state.filter.clone_from(&state.input_buffer);
                         if filter_requires_locality(&state.filter) {

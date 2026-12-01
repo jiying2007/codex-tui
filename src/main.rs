@@ -632,12 +632,7 @@ fn drain_registry(
                     effects.extend(reduce(app, Action::MutationNotice(error)));
                 }
                 if let Some((target, home)) = app.handoff_observation_scope(&page) {
-                    let observation = page.clone();
-                    if let Err(error) = store.submit(move |store| {
-                        StoreEvent::HandoffObserved(store.observe_handoff(&target, &home, &observation))
-                    }) {
-                        effects.extend(reduce(app, Action::MutationNotice(error)));
-                    }
+                    effects.push(Effect::ObserveHandoff { target, home, page: Box::new(page.clone()) });
                 }
                 Action::ConversationLoaded(page)
             }
@@ -1128,6 +1123,13 @@ fn apply_effects(
             Effect::RecordHandoff { intent, index, turn_id } => {
                 if let Err(error) = store.submit(move |store| {
                     StoreEvent::HandoffRecorded(store.record_handoff(&intent, index, &turn_id))
+                }) {
+                    app.handoff_storage_uncertain(&error);
+                }
+            }
+            Effect::ObserveHandoff { target, home, page } => {
+                if let Err(error) = store.submit(move |store| {
+                    StoreEvent::HandoffObserved(store.observe_handoff(&target, &home, &page))
                 }) {
                     app.handoff_storage_uncertain(&error);
                 }

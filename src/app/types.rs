@@ -278,6 +278,11 @@ pub enum Effect {
         index: usize,
         turn_id: String,
     },
+    ObserveHandoff {
+        target: String,
+        home: String,
+        page: Box<crate::conversation::ConversationPage>,
+    },
     StartThread {
         cwd: String,
     },

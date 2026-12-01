@@ -240,3 +240,37 @@ async fn deleted_or_cyclic_search_hit_never_reports_a_successful_jump() {
         server.await.unwrap();
     }
 }
+
+#[tokio::test]
+async fn directed_handoff_rechecks_recipient_and_starts_exactly_one_native_turn() {
+    let (mut rpc, server) = peer(vec![
+        ("thread/resume", json!({"thread":{"id":"recipient"}})),
+        ("thread/read", json!({"thread":{"id":"recipient","cwd":"/repo/b","status":{"type":"idle"}}})),
+        ("turn/start", json!({"turn":{"id":"native-turn-b"}})),
+    ]).await;
+    let result = submit_handoff(&mut rpc, &mut BTreeMap::new(), &ThreadId::new("recipient"), "check revision".into(), "/repo/b").await.unwrap();
+    assert_eq!(result, "native-turn-b");
+    drop(rpc);
+    let requests = server.await.unwrap();
+    assert_eq!(requests.len(), 3);
+    assert_eq!(requests[2]["params"]["threadId"], "recipient");
+    assert_eq!(requests[2]["params"]["input"][0]["text"], "check revision");
+}
+
+#[tokio::test]
+async fn directed_handoff_refuses_wrong_identity_cwd_and_non_idle() {
+    for (id, cwd, status) in [
+        ("wrong", "/repo/b", "idle"),
+        ("recipient", "/repo/wrong", "idle"),
+        ("recipient", "/repo/b", "active"),
+        ("recipient", "/repo/b", "unknown"),
+    ] {
+        let (mut rpc, server) = peer(vec![
+            ("thread/resume", json!({"thread":{"id":"recipient"}})),
+            ("thread/read", json!({"thread":{"id":id,"cwd":cwd,"status":{"type":status}}})),
+        ]).await;
+        assert!(submit_handoff(&mut rpc, &mut BTreeMap::new(), &ThreadId::new("recipient"), "never send".into(), "/repo/b").await.is_err());
+        drop(rpc);
+        assert_eq!(server.await.unwrap().len(), 2);
+    }
+}
