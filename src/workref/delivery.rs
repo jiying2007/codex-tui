@@ -194,6 +194,14 @@ mod tests {
     }
 
     #[test]
+    fn hidden_control_characters_cannot_authorize_delivery() {
+        let (mut ledger, mut intent) = fixture();
+        intent.summary = "visible\u{202e}hidden".into();
+        assert!(intent.reserve(&mut ledger).is_err());
+        assert!(ledger.items["TASK"].handoffs.is_empty());
+    }
+
+    #[test]
     fn unknown_is_durable_and_cannot_be_reserved_again() {
         let (mut ledger, intent) = fixture();
         let index = intent.reserve(&mut ledger).unwrap();
