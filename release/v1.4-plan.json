@@ -402,7 +402,12 @@
     "src/app/handoff/batch/preview.rs": 113,
     "src/app/handoff/tests/batch/failures.rs": 61,
     "src/workref/delivery/observation.rs": 128,
-    "src/workref/delivery/tests/results.rs": 149
+    "src/workref/delivery/tests/results.rs": 149,
+    "src/app/handoff/batch/preview_lines.rs": 49,
+    "src/app/handoff/batch/call.rs": 311,
+    "src/workref/source_call.rs": 50,
+    "src/workref/report/handoff.rs": 37,
+    "src/app/handoff/tests/batch/call.rs": 155
   },
   "ratchetPolicy": {
     "baseline": "inherit v1.3 Search & Multi-Target ceilings; feature work may only add bounded module-specific ceilings",

@@ -606,6 +606,10 @@ fn drain_registry(
         let Some(event) = registry.try_recv_conversation() else {
             if registry.response_actor_finished() {
                 changes.any |= app.settle_stopped_actor(effects);
+                if let Some(stopped) = app.stop_active_handoff_batch() {
+                    effects.extend(stopped);
+                    changes.any = true;
+                }
                 changes.notification |= changes.any;
             }
             break;
@@ -646,7 +650,10 @@ fn drain_registry(
             ConversationEvent::ThreadLifecycleFailed { operation, error } => {
                 Action::ThreadLifecycleFailed { operation, error }
             }
-            ConversationEvent::Loaded(page) => Action::ConversationLoaded(page),
+            ConversationEvent::Loaded(page) => {
+                app.observe_handoff_call(&page);
+                Action::ConversationLoaded(page)
+            }
             ConversationEvent::OlderLoaded {
                 page,
                 turn_cursor,

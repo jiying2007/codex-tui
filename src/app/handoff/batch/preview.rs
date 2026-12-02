@@ -10,6 +10,10 @@ impl AppState {
         let mut words = input.split_whitespace();
         let key = words.next().unwrap_or_default();
         let selection = words.next().unwrap_or_default();
+        if let Some(index) = selection.strip_prefix("!#") {
+            anyhow::ensure!(words.next().is_none(), "call accepts only KEY !#index");
+            return self.preview_source_call(origin, key, index.parse()?);
+        }
         if !selection.starts_with('#') || !selection.contains(',') {
             return Ok((self.handoff_intent(origin, input)?, None));
         }
@@ -55,6 +59,7 @@ impl AppState {
                 cursor: 0,
                 deadline: None,
                 cancelled: false,
+                call: None,
             }),
         ))
     }
@@ -62,44 +67,15 @@ impl AppState {
     pub(in crate::app::handoff) fn handoff_confirmation(&self) -> String {
         self.handoff_batch
             .as_ref()
-            .map(|batch| format!("SEND {}", batch.entries.len()))
+            .map(HandoffBatch::confirmation)
             .unwrap_or_else(|| "SEND".into())
     }
 
     pub(in crate::app::handoff) fn batch_preview_ready(&self) -> bool {
         self.handoff_batch.as_ref().is_none_or(|batch| {
-            !batch.active() && batch.entries.iter().all(|entry| self.entry_ready(entry))
+            !batch.active()
+                && batch.entries.iter().all(|entry| self.entry_ready(entry))
+                && self.call_preview_ready(batch)
         })
-    }
-
-    pub(in crate::app::handoff) fn batch_preview_lines(&self) -> Option<Vec<String>> {
-        let batch = self.handoff_batch.as_ref()?;
-        if batch.active() {
-            return None;
-        }
-        let first = &batch.entries[0].intent;
-        let mut lines = vec![
-            format!(
-                "REVIEW ALL {} RECIPIENTS / 核对全部接收方",
-                batch.entries.len()
-            ),
-            format!("Target: {}", first.to.target_identity),
-            format!("CODEX_HOME: {}", first.to.codex_home),
-        ];
-        for entry in &batch.entries {
-            lines.push(format!(
-                "#{} Thread: {}",
-                entry.index, entry.intent.to.thread_id
-            ));
-            lines.push(format!("CWD: {}", entry.intent.expected_cwd));
-            lines.extend(entry.intent.message().lines().map(str::to_owned));
-        }
-        lines.push(format!(
-            "{} = sequential native turns, at most {}, 15 min consent",
-            self.handoff_confirmation(),
-            batch.entries.len()
-        ));
-        lines.push("Stop on failure/unknown; Ctrl+G stops future sends; no replay".into());
-        Some(lines)
     }
 }

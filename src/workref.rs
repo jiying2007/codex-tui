@@ -7,6 +7,8 @@ pub mod cli;
 pub mod delivery;
 mod replies;
 pub mod report;
+mod source_call;
+pub use source_call::SourceCallRef;
 #[cfg(test)]
 mod tests;
 
@@ -90,6 +92,8 @@ pub struct HandoffRef {
     pub receipt: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub observed_assistant_items: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_call: Option<SourceCallRef>,
 }
 
 fn bounded(label: &str, value: &str, limit: usize) -> Result<()> {
@@ -371,6 +375,7 @@ impl HandoffRef {
             );
         }
         delivery::validate_observed_items(self)?;
+        source_call::validate_receipt(self)?;
         Ok(())
     }
 }

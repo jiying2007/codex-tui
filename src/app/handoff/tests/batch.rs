@@ -113,4 +113,5 @@ fn cancellation_during_reservation_never_dispatches_native_turn() {
     assert!(app.advance_handoff_batch(Instant::now()).is_none());
 }
 
+mod call;
 mod failures;

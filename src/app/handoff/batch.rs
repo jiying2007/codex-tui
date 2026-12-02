@@ -2,7 +2,9 @@
 use super::*;
 use std::time::Duration;
 
+mod call;
 mod preview;
+mod preview_lines;
 
 const MAX_BATCH: usize = 3;
 const BATCH_TTL: Duration = Duration::from_secs(15 * 60);
@@ -38,6 +40,7 @@ pub(in crate::app) struct HandoffBatch {
     cursor: usize,
     deadline: Option<Instant>,
     cancelled: bool,
+    call: Option<call::SourceCall>,
 }
 
 impl HandoffBatch {
@@ -85,18 +88,23 @@ impl AppState {
                 && batch.current().intent == *intent
                 && self.planning_store_error.is_none()
                 && self.thread_index_by_id.contains_key(&intent.from.thread_id)
+                && self.call_admission_ready(batch)
         })
     }
 
-    pub(in crate::app) fn batch_watch_owner(&self) -> Option<&str> {
-        let batch = self.handoff_batch.as_ref()?;
+    pub(in crate::app) fn batch_watch_owners(&self) -> Vec<String> {
+        let Some(batch) = self.handoff_batch.as_ref() else {
+            return vec![];
+        };
         if !batch.active() || batch.cancelled {
-            return None;
+            return vec![];
         }
-        let id = &batch.current().intent.to.thread_id;
-        self.thread_index_by_id
-            .contains_key(id)
-            .then_some(id.as_str())
+        let mut owners = vec![batch.current().intent.to.thread_id.clone()];
+        if batch.call.is_some() {
+            owners.push(batch.entries[0].intent.from.thread_id.clone());
+        }
+        owners.retain(|id| self.thread_index_by_id.contains_key(id));
+        owners
     }
 
     fn stop_batch(&mut self, reason: &str) -> Vec<Effect> {
@@ -117,9 +125,7 @@ impl AppState {
 
     pub fn stop_active_handoff_batch(&mut self) -> Option<Vec<Effect>> {
         let batch = self.handoff_batch.as_ref()?;
-        batch
-            .active()
-            .then(|| self.stop_batch("operator cancelled"))
+        (batch.active() && !batch.cancelled).then(|| self.stop_batch("operator cancelled"))
     }
 
     /// Called after ordered registry and storage events. No new RPC is admitted
@@ -146,6 +152,14 @@ impl AppState {
         {
             return Some(self.stop_batch("consent expired or session/scope/store changed"));
         }
+        if batch.call.is_some() && batch.cursor == 0 {
+            let snapshot = batch.clone();
+            if let Some(effects) = self.advance_source_call(&snapshot) {
+                return effects;
+            }
+        }
+        let batch = self.handoff_batch.as_ref()?;
+        let entry = batch.current();
         if !matches!(self.handoff_state, HandoffState::Idle) {
             return None;
         }
@@ -165,6 +179,9 @@ impl AppState {
         }
         let next_index = batch.cursor + 1;
         if next_index == batch.entries.len() {
+            if batch.call.is_some() && batch.cursor == 0 {
+                return Some(self.reserve_call_return());
+            }
             self.handoff_batch = None;
             self.handoff_notice(
                 "batch native turns completed; business acceptance not established",

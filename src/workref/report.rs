@@ -3,6 +3,8 @@ use super::*;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
+mod handoff;
+
 #[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HandoffCounts {
@@ -59,26 +61,7 @@ pub fn collaboration_report(ledger: &WorkRefLedger, key: &str) -> Result<Value> 
         ) {
             unresolved.push(index);
         }
-        handoffs.push(json!({
-            "index": index,
-            "fromAlias": handoff.from_alias,
-            "toAlias": handoff.to_alias,
-            "replyTo": handoff.reply_to,
-            "status": handoff.status,
-            "observedAssistantItemIds": handoff.observed_assistant_items,
-            "receiptAuthority": if native {
-                "native-turn"
-            } else if handoff.status == "acknowledged" {
-                "manual-unverified"
-            } else {
-                "none"
-            },
-            "nativeTurnId": if native {
-                handoff.receipt.as_deref().and_then(|value| value.strip_prefix("native-turn:"))
-            } else {
-                None
-            },
-        }));
+        handoffs.push(handoff::row(index, handoff, native));
     }
     let sessions = item
         .sessions

@@ -1,5 +1,5 @@
 //! Explicit, bounded directed handoffs. Reservation is durable before any RPC.
-use super::{HandoffRef, SessionRef, WorkRefLedger, bounded};
+use super::{HandoffRef, SessionRef, SourceCallRef, WorkRefLedger, bounded};
 use anyhow::{Result, ensure};
 
 mod observation;
@@ -17,6 +17,7 @@ pub struct DeliveryIntent {
     pub summary: String,
     pub reply_to: Option<usize>,
     pub expected_cwd: String,
+    pub source_call: Option<SourceCallRef>,
 }
 
 impl DeliveryIntent {
@@ -43,6 +44,13 @@ impl DeliveryIntent {
             &self.to_alias,
             item.handoffs.len(),
         )?;
+        if let Some(source) = &self.source_call {
+            ensure!(
+                self.reply_to.is_none(),
+                "source call must be an original handoff"
+            );
+            source.validate()?;
+        }
         bounded("handoff summary", &self.summary, 320)?;
         bounded("recipient CWD", &self.expected_cwd, 512)?;
         ensure!(
@@ -93,6 +101,7 @@ impl DeliveryIntent {
         // A process crash between commit and native response is deliberately
         // unknown. No restart path is permitted to send this item again.
         handoff.status = "unknown".into();
+        handoff.source_call = self.source_call.clone();
         Ok(index)
     }
 
@@ -110,7 +119,10 @@ impl DeliveryIntent {
             .get_mut(index)
             .ok_or_else(|| anyhow::anyhow!("reservation missing"))?;
         ensure!(
-            self.matches(handoff) && handoff.status == "unknown" && handoff.receipt.is_none(),
+            self.matches(handoff)
+                && handoff.status == "unknown"
+                && handoff.receipt.is_none()
+                && handoff.source_call == self.source_call,
             "native receipt does not match the reserved handoff"
         );
         handoff.status = "submitted".into();

@@ -45,6 +45,7 @@ fn fixture() -> (WorkRefLedger, DeliveryIntent) {
         summary: "inspect protocol revision".into(),
         reply_to: None,
         expected_cwd: "/repo/b".into(),
+        source_call: None,
     };
     (ledger, intent)
 }

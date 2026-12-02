@@ -71,26 +71,13 @@ impl AppState {
         self.input_mode = InputMode::HandoffDelivery;
     }
 
-    fn handoff_recipient_cwd(&self, session: &SessionRef) -> Option<String> {
+    fn handoff_session_cwd(&self, session: &SessionRef) -> Option<String> {
         let scope = self.workref_scope_identity()?;
         if scope.0 != session.target_identity || scope.1 != session.codex_home {
             return None;
         }
         let id = ThreadId::new(session.thread_id.clone());
         let thread = self.thread_by_id(&id)?;
-        if thread.runtime != RuntimeStatus::Ready
-            || self
-                .prompt_submissions
-                .pending_thread_ids()
-                .any(|pending| pending == &id.0)
-            || self
-                .pending_requests
-                .iter()
-                .any(|request| request.thread_id == id)
-            || thread.metadata.cwd.is_empty()
-        {
-            return None;
-        }
         let cwd = &thread.metadata.cwd;
         let repo_matches = session.repository == *cwd
             || session.repository == thread.workspace
@@ -102,7 +89,25 @@ impl AppState {
                         .as_ref()
                         .is_some_and(|repo| repo.primary_root == session.repository)
             });
-        repo_matches.then(|| cwd.clone())
+        (!cwd.is_empty() && repo_matches).then(|| cwd.clone())
+    }
+
+    fn handoff_recipient_cwd(&self, session: &SessionRef) -> Option<String> {
+        let id = ThreadId::new(session.thread_id.clone());
+        let thread = self.thread_by_id(&id)?;
+        if thread.runtime != RuntimeStatus::Ready
+            || self
+                .prompt_submissions
+                .pending_thread_ids()
+                .any(|pending| pending == &id.0)
+            || self
+                .pending_requests
+                .iter()
+                .any(|request| request.thread_id == id)
+        {
+            return None;
+        }
+        self.handoff_session_cwd(session)
     }
 
     fn handoff_intent(&self, origin: &ThreadId, input: &str) -> anyhow::Result<DeliveryIntent> {
@@ -193,6 +198,7 @@ impl AppState {
             summary,
             reply_to,
             expected_cwd,
+            source_call: None,
         };
         intent.validate(&self.workref_ledger)?;
         anyhow::ensure!(
@@ -266,6 +272,11 @@ impl AppState {
                 self.input_mode = InputMode::Normal;
                 self.input_buffer.clear();
                 self.start_handoff_batch(Instant::now());
+                if self.batch_waits_for_source() {
+                    self.handoff_state = HandoffState::Idle;
+                    self.handoff_notice("call armed; waiting for the exact source Turn");
+                    return vec![Effect::LoadConversation(origin)];
+                }
                 self.handoff_state = HandoffState::Reserving(intent.clone());
                 return vec![Effect::ReserveHandoff(intent)];
             }
@@ -388,7 +399,9 @@ impl AppState {
                 .get(&intent.key)
                 .is_some_and(|item| {
                     item.handoffs.get(index).is_some_and(|handoff| {
-                        intent.matches(handoff) && handoff.status == "unknown"
+                        intent.matches(handoff)
+                            && handoff.status == "unknown"
+                            && handoff.source_call == intent.source_call
                     })
                 })
         {
