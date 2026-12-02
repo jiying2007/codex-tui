@@ -3,6 +3,8 @@ use super::{HandoffRef, SessionRef, SourceCallRef, WorkRefLedger, bounded};
 use anyhow::{Result, ensure};
 
 mod observation;
+mod pair;
+pub use pair::LOCAL_ROLE;
 pub(super) use observation::validate_observed_items;
 
 /// Captured local references and the exact recipient CWD shown to the operator.
@@ -18,14 +20,26 @@ pub struct DeliveryIntent {
     pub reply_to: Option<usize>,
     pub expected_cwd: String,
     pub source_call: Option<SourceCallRef>,
+    pub local_pair: bool,
 }
 
 impl DeliveryIntent {
     pub fn validate(&self, ledger: &WorkRefLedger) -> Result<()> {
-        let item = ledger
-            .items
-            .get(&self.key)
-            .ok_or_else(|| anyhow::anyhow!("work item no longer exists"))?;
+        let template = self.local_pair.then(|| self.pair_template()).transpose()?;
+        let item = if let Some(item) = ledger.items.get(&self.key) {
+            if let Some(template) = &template {
+                ensure!(
+                    pair::same_pair(item, template),
+                    "local collaboration slot belongs to another pair"
+                );
+            }
+            item
+        } else {
+            ensure!(ledger.items.len() < super::MAX_ITEMS, "local ledger is full");
+            template
+                .as_ref()
+                .ok_or_else(|| anyhow::anyhow!("work item no longer exists"))?
+        };
         ensure!(
             self.from_alias != self.to_alias
                 && item.sessions.get(&self.from_alias) == Some(&self.from)
@@ -86,6 +100,9 @@ impl DeliveryIntent {
 
     pub fn reserve(&self, ledger: &mut WorkRefLedger) -> Result<usize> {
         self.validate(ledger)?;
+        if self.local_pair && !ledger.items.contains_key(&self.key) {
+            ledger.add_item(self.key.clone(), self.pair_template()?)?;
+        }
         let index = ledger.prepare_correlated_handoff(
             &self.key,
             self.from_alias.clone(),

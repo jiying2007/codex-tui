@@ -410,7 +410,11 @@
     "src/app/handoff/tests/batch/call.rs": 155,
     "src/app/handoff/picker.rs": 341,
     "src/runtime_input/local_input.rs": 41,
-    "src/app/handoff/tests/picker.rs": 106
+    "src/app/handoff/tests/picker.rs": 106,
+    "src/workref/delivery/pair.rs": 110,
+    "src/app/handoff/picker/advanced.rs": 59,
+    "src/app/handoff/picker/local.rs": 107,
+    "src/app/handoff/tests/picker/local.rs": 113
   },
   "ratchetPolicy": {
     "baseline": "inherit v1.3 Search & Multi-Target ceilings; feature work may only add bounded module-specific ceilings",

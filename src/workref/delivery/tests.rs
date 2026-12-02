@@ -46,6 +46,7 @@ fn fixture() -> (WorkRefLedger, DeliveryIntent) {
         reply_to: None,
         expected_cwd: "/repo/b".into(),
         source_call: None,
+        local_pair: false,
     };
     (ledger, intent)
 }

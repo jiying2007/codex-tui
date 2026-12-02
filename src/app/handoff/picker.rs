@@ -1,5 +1,8 @@
-//! Default collaboration editor: pick an exact linked peer, type a task, preview.
+//! Default collaboration editor: pick an exact live peer, type a task, preview.
 use super::*;
+
+mod advanced;
+mod local;
 
 const MAX_ROWS: usize = 128;
 const VISIBLE_ROWS: usize = 5;
@@ -15,11 +18,13 @@ pub(in crate::app) struct Picker {
 struct Row {
     intent: DeliveryIntent,
     kind: Choice,
+    title: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug)]
 enum Choice {
     New,
+    Local,
     Prepared(usize),
     Reply(usize),
 }
@@ -28,16 +33,24 @@ impl Row {
     fn label(&self, language: crate::i18n::UiLanguage) -> String {
         let intent = &self.intent;
         let action = match self.kind {
-            Choice::New => local_text(language, "Send", "发送").to_owned(),
+            Choice::New | Choice::Local => local_text(language, "Send", "发送").to_owned(),
             Choice::Prepared(index) => {
                 format!("{} #{index}", local_text(language, "Prepared", "待发送"))
             }
             Choice::Reply(index) => format!("{} #{index}", local_text(language, "Reply", "回复")),
         };
-        format!(
-            "{action} · {} · {} · {}",
-            intent.to_alias, intent.to.repository, intent.key
-        )
+        if let Some(title) = &self.title {
+            format!(
+                "{action} · {title} · {} · {}",
+                intent.to.repository,
+                local_text(language, "local", "本地协作")
+            )
+        } else {
+            format!(
+                "{action} · {} · {} · {}",
+                intent.to_alias, intent.to.repository, intent.key
+            )
+        }
     }
 }
 
@@ -47,8 +60,8 @@ impl Picker {
             return vec![
                 local_text(
                     language,
-                    "No idle linked recipient in this Target/Home. Tab: advanced",
-                    "当前 Target/Home 无空闲关联接收方。Tab：高级操作",
+                    "No idle recipient in this Target/Home. Tab: advanced",
+                    "当前 Target/Home 无空闲接收方。Tab：高级操作",
                 )
                 .into(),
             ];
@@ -107,6 +120,7 @@ impl AppState {
                     rows.push(Row {
                         intent,
                         kind: Choice::New,
+                        title: None,
                     });
                 }
                 if rows.len() > MAX_ROWS {
@@ -124,6 +138,7 @@ impl AppState {
                         .map(|intent| Row {
                             intent,
                             kind: Choice::Prepared(index),
+                            title: None,
                         }),
                     "completed" | "acknowledged" if handoff.to_alias == alias => {
                         item.reply_route(index).ok().and_then(|(from, to)| {
@@ -131,6 +146,7 @@ impl AppState {
                                 .map(|intent| Row {
                                     intent,
                                     kind: Choice::Reply(index),
+                                    title: None,
                                 })
                         })
                     }
@@ -148,6 +164,7 @@ impl AppState {
                 break;
             }
         }
+        self.extend_local_picker(origin, &mut rows);
         let limited = rows.len() > MAX_ROWS;
         rows.truncate(MAX_ROWS);
         Picker {
@@ -185,6 +202,7 @@ impl AppState {
             reply_to,
             expected_cwd,
             source_call: None,
+            local_pair: false,
         })
     }
 
@@ -201,6 +219,10 @@ impl AppState {
         let text = self.input_buffer.trim();
         let mut expected = row.intent.clone();
         let command = match row.kind {
+            Choice::Local => {
+                expected.summary = text.into();
+                return self.validate_local_picker_intent(origin, expected);
+            }
             Choice::New => {
                 expected.summary = text.into();
                 format!("{key} {} {text}", expected.to_alias)
@@ -278,48 +300,5 @@ impl AppState {
             ),
             _ => String::new(),
         }
-    }
-
-    pub(super) fn advanced_handoff_lines(&self) -> Vec<String> {
-        let Some(origin) = self.selected_local_target() else {
-            return vec![];
-        };
-        let mut lines = Vec::new();
-        for (key, alias, item) in self
-            .manual_workrefs_for_thread(&origin.value)
-            .into_iter()
-            .take(3)
-        {
-            let peers = item
-                .sessions
-                .keys()
-                .filter(|peer| peer.as_str() != alias)
-                .take(4)
-                .cloned()
-                .collect::<Vec<_>>()
-                .join(", ");
-            lines.push(format!("{key} [{alias}] · peers: {peers}"));
-            for (index, handoff) in item
-                .handoffs
-                .iter()
-                .enumerate()
-                .rev()
-                .filter(|(_, h)| h.from_alias == alias || h.to_alias == alias)
-                .take(2)
-            {
-                lines.push(format!(
-                    "  {key} #{index}: {} -> {} [{}]{}",
-                    handoff.from_alias,
-                    handoff.to_alias,
-                    handoff.status,
-                    handoff
-                        .reply_to
-                        .map(|parent| format!(" reply to #{parent}"))
-                        .unwrap_or_default()
-                ));
-            }
-        }
-        lines.push("More references and receipts: workref report --key KEY".into());
-        lines
     }
 }

@@ -96,3 +96,5 @@ fn stale_picker_and_resize_cannot_send_to_changed_recipient() {
     assert!(reduce(&mut app, Action::CommitInput).is_empty());
     assert!(app.workref_ledger.items["BUG17"].handoffs.is_empty());
 }
+
+mod local;

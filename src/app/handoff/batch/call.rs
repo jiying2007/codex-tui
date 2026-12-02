@@ -203,10 +203,9 @@ impl AppState {
             .handoff_batch
             .as_mut()
             .and_then(|batch| batch.call.as_mut())
+            && !matches!(&call.decision, Decision::Rejected)
         {
-            if !matches!(&call.decision, Decision::Rejected) {
-                call.decision = decision;
-            }
+            call.decision = decision;
         }
     }
 
@@ -288,6 +287,7 @@ impl AppState {
             reply_to: Some(entry.index),
             expected_cwd: call.cwd.clone(),
             source_call: None,
+            local_pair: false,
         };
         intent.validate(&self.workref_ledger)?;
         anyhow::ensure!(

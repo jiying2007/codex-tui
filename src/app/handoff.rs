@@ -51,7 +51,7 @@ impl AppState {
             && self.workref_scope_identity().is_some()
             && self.selected_local_target().is_some_and(|source| {
                 source.kind == SourceKind::CodexThread
-                    && !self.manual_workrefs_for_thread(&source.value).is_empty()
+                    && self.local_target_live(&source)
             })
     }
 
@@ -85,6 +85,9 @@ impl AppState {
         let id = ThreadId::new(session.thread_id.clone());
         let thread = self.thread_by_id(&id)?;
         let cwd = &thread.metadata.cwd;
+        if session.role == crate::workref::delivery::LOCAL_ROLE {
+            return (!cwd.is_empty() && session.repository == *cwd).then(|| cwd.clone());
+        }
         let repo_matches = session.repository == *cwd
             || session.repository == thread.workspace
             || self.git_context(&id).is_some_and(|context| {
@@ -205,6 +208,7 @@ impl AppState {
             reply_to,
             expected_cwd,
             source_call: None,
+            local_pair: false,
         };
         intent.validate(&self.workref_ledger)?;
         anyhow::ensure!(
@@ -282,6 +286,7 @@ impl AppState {
                     || self.handoff_recipient_cwd(&intent.to).as_deref()
                         != Some(intent.expected_cwd.as_str())
                     || intent.validate(&self.workref_ledger).is_err()
+                    || !self.local_pair_source_ready(&intent)
                     || !self.batch_preview_ready()
                 {
                     self.cancel_handoff_delivery();
@@ -340,6 +345,9 @@ impl AppState {
                 format!("CWD: {}", intent.expected_cwd),
                 "Message (user-selected text only):".into(),
             ];
+            if intent.local_pair {
+                lines.push("Local collaboration only; no external issue is created".into());
+            }
             lines.extend(intent.message().lines().map(str::to_owned));
             lines.push(if *quick {
                 local_text(
@@ -386,6 +394,7 @@ impl AppState {
         self.install_workrefs(Some(ledger));
         if self.should_quit
             || !self.batch_allows_reservation(&intent, index, Instant::now())
+            || !self.local_pair_source_ready(&intent)
             || self.handoff_recipient_cwd(&intent.to).as_deref()
                 != Some(intent.expected_cwd.as_str())
             || intent.validate(&self.workref_ledger).is_err()
