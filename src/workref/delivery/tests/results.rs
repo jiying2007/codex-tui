@@ -42,16 +42,10 @@ fn exact_result_references_are_private_bounded_and_idempotent() {
         item("turn-a", "bad id", ConversationItemKind::Assistant),
     ];
     assert!(!has_terminal_observation(
-        &ledger,
-        "target-a",
-        "/home/b",
-        &page
+        &ledger, "target-a", "/home/b", &page
     ));
     assert!(has_terminal_observation(
-        &ledger,
-        "target-b",
-        "/home/b",
-        &page
+        &ledger, "target-b", "/home/b", &page
     ));
     assert!(observe_native_turns(
         &mut ledger,
@@ -64,10 +58,7 @@ fn exact_result_references_are_private_bounded_and_idempotent() {
         ["msg-1"]
     );
     assert!(!has_terminal_observation(
-        &ledger,
-        "target-b",
-        "/home/b",
-        &page
+        &ledger, "target-b", "/home/b", &page
     ));
     page.turns.clear();
     page.items = (2..=20)

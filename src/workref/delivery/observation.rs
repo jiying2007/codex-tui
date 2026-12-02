@@ -41,10 +41,7 @@ fn observation(
     page: &ConversationPage,
 ) -> Option<Observation> {
     let to = sessions.get(&handoff.to_alias)?;
-    if to.target_identity != target
-        || to.codex_home != home
-        || to.thread_id != page.thread_id.0
-    {
+    if to.target_identity != target || to.codex_home != home || to.thread_id != page.thread_id.0 {
         return None;
     }
     let turn_id = handoff.receipt.as_deref()?.strip_prefix("native-turn:")?;
@@ -91,9 +88,9 @@ pub fn has_terminal_observation(
     page: &ConversationPage,
 ) -> bool {
     ledger.items.values().any(|item| {
-        item.handoffs.iter().any(|handoff| {
-            observation(&item.sessions, handoff, target, home, page).is_some()
-        })
+        item.handoffs
+            .iter()
+            .any(|handoff| observation(&item.sessions, handoff, target, home, page).is_some())
     })
 }
 

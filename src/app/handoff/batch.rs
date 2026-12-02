@@ -134,8 +134,12 @@ impl AppState {
         if !batch.within_budget(now)
             || self.should_quit
             || self.planning_store_error.is_some()
-            || !self.thread_index_by_id.contains_key(&entry.intent.from.thread_id)
-            || !self.thread_index_by_id.contains_key(&entry.intent.to.thread_id)
+            || !self
+                .thread_index_by_id
+                .contains_key(&entry.intent.from.thread_id)
+            || !self
+                .thread_index_by_id
+                .contains_key(&entry.intent.to.thread_id)
             || scope.as_ref().is_none_or(|(target, home)| {
                 *target != entry.intent.to.target_identity || *home != entry.intent.to.codex_home
             })
