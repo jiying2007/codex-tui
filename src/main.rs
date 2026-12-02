@@ -335,6 +335,7 @@ async fn run_app(fake_mode: bool, target_override: Option<&str>) -> Result<()> {
                         apply_effects(&mut app, registry.as_ref(), &mut services, effects)?;
                     }
                     Event::Resize(cols, rows) => {
+                        app.invalidate_handoff_preview();
                         needs_render = true;
                         urgent_render = true;
                         if app.terminal_drawer_open {

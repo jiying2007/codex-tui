@@ -64,6 +64,7 @@ impl AppState {
             scope,
         };
         self.input_buffer.clear();
+        self.mutation_notice = None;
         self.input_mode = InputMode::HandoffDelivery;
     }
 
@@ -75,6 +76,10 @@ impl AppState {
         let id = ThreadId::new(session.thread_id.clone());
         let thread = self.thread_by_id(&id)?;
         if thread.runtime != RuntimeStatus::Ready
+            || self
+                .prompt_submissions
+                .pending_thread_ids()
+                .any(|pending| pending == &id.0)
             || self
                 .pending_requests
                 .iter()
@@ -208,6 +213,7 @@ impl AppState {
                             visible: PreviewVisibility::default(),
                         };
                         self.input_buffer.clear();
+                        self.mutation_notice = None;
                     }
                     Err(error) => self.handoff_notice(error.to_string()),
                 }
@@ -251,6 +257,11 @@ impl AppState {
         }
     }
 
+    /// A queued terminal resize invalidates confirmation before the next key is handled.
+    pub fn invalidate_handoff_preview(&self) {
+        self.set_handoff_preview_visible(false);
+    }
+
     pub(crate) fn set_handoff_preview_visible(&self, value: bool) {
         if let HandoffState::Preview { visible, .. } = &self.handoff_state {
             visible.0.store(value, Ordering::Relaxed);
@@ -277,16 +288,37 @@ impl AppState {
         let Some(origin) = self.selected_local_target() else {
             return vec![];
         };
-        self.manual_workrefs_for_thread(&origin.value)
+        let mut lines = Vec::new();
+        for (key, alias, item) in self
+            .manual_workrefs_for_thread(&origin.value)
             .into_iter()
-            .take(4)
-            .map(|(key, _, item)| {
-                format!(
-                    "{key} · aliases: {}",
-                    item.sessions.keys().cloned().collect::<Vec<_>>().join(", ")
-                )
-            })
-            .collect()
+            .take(3)
+        {
+            let peers = item
+                .sessions
+                .keys()
+                .filter(|peer| peer.as_str() != alias)
+                .take(4)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", ");
+            lines.push(format!("{key} [{alias}] · peers: {peers}"));
+            for (index, handoff) in item
+                .handoffs
+                .iter()
+                .enumerate()
+                .rev()
+                .filter(|(_, h)| h.from_alias == alias || h.to_alias == alias)
+                .take(2)
+            {
+                lines.push(format!(
+                    "  {key} #{index}: {} -> {} [{}]",
+                    handoff.from_alias, handoff.to_alias, handoff.status
+                ));
+            }
+        }
+        lines.push("More references and receipts: workref show --key KEY".into());
+        lines
     }
 
     /// Only the committed reservation from this invocation may lead to one send.
@@ -476,136 +508,4 @@ impl AppState {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{
-        app::{Action, reduce},
-        app_server_target::ResolvedAppServerTarget,
-        backend::{CodexBackend, FakeBackend},
-        store::LocalStateV1,
-        workref::WorkItem,
-    };
-
-    fn configured() -> AppState {
-        let target = ResolvedAppServerTarget::implicit_local(None);
-        let mut app = AppState::new(FakeBackend::scaled(3).snapshot().threads);
-        app.configure_operator_target(&target);
-        app.apply_local_state(&LocalStateV1::default());
-        let mut status = crate::backend::BackendStatus::starting(target.status_source());
-        status.connected = true;
-        status.codex_home = Some("/home/test/.codex".into());
-        app.backend_status = status;
-        app.bind_operator_status();
-        let mut ledger = WorkRefLedger::default();
-        ledger
-            .add_item(
-                "BUG17".into(),
-                WorkItem::new(
-                    "local-draft".into(),
-                    "robot".into(),
-                    "technical".into(),
-                    "BUG17".into(),
-                    None,
-                )
-                .unwrap(),
-            )
-            .unwrap();
-        app.install_workrefs(Some(ledger.clone()));
-        let (target_identity, codex_home) = app.workref_scope_identity().unwrap();
-        for (index, alias) in ["soc", "mcu"].into_iter().enumerate() {
-            let thread = &mut app.threads[index];
-            thread.runtime = RuntimeStatus::Ready;
-            thread.metadata.cwd = format!("/repo/{alias}");
-            ledger
-                .add_session(
-                    "BUG17",
-                    alias.into(),
-                    SessionRef {
-                        target_identity: target_identity.clone(),
-                        codex_home: codex_home.clone(),
-                        thread_id: thread.id.0.clone(),
-                        repository: thread.metadata.cwd.clone(),
-                        role: "development".into(),
-                    },
-                )
-                .unwrap();
-        }
-        app.view = View::Thread(app.threads[0].id.clone());
-        app.install_workrefs(Some(ledger));
-        app
-    }
-
-    fn preview(app: &mut AppState) {
-        reduce(app, Action::BeginHandoffDelivery);
-        assert_eq!(app.input_mode, InputMode::HandoffDelivery);
-        reduce(app, Action::InputText("BUG17 mcu inspect r3".into()));
-        assert!(reduce(app, Action::CommitInput).is_empty());
-    }
-
-    #[test]
-    fn directed_handoff_requires_rendered_confirmation_and_durable_reservation() {
-        let mut app = configured();
-        preview(&mut app);
-        reduce(&mut app, Action::InputText("SEND".into()));
-        assert!(reduce(&mut app, Action::CommitInput).is_empty());
-        app.set_handoff_preview_visible(true);
-        let effects = reduce(&mut app, Action::CommitInput);
-        let intent = effects
-            .into_iter()
-            .find_map(|effect| match effect {
-                Effect::ReserveHandoff(intent) => Some(intent),
-                _ => None,
-            })
-            .expect("reservation, not a native send");
-        let mut ledger = app.workref_ledger.as_ref().clone();
-        let index = intent.reserve(&mut ledger).unwrap();
-        let effects = app.finish_handoff_reservation(intent.clone(), Ok((ledger, index)));
-        let (thread, request_id) = effects
-            .into_iter()
-            .find_map(|effect| match effect {
-                Effect::SubmitHandoff {
-                    thread_id,
-                    request_id,
-                    expected_cwd,
-                    text,
-                } => {
-                    assert_eq!(expected_cwd, "/repo/mcu");
-                    assert_eq!(text, intent.message());
-                    Some((thread_id, request_id))
-                }
-                _ => None,
-            })
-            .expect("send after storage receipt");
-        assert_eq!(thread, app.threads[1].id);
-        assert!(
-            app.finish_handoff_reservation(intent.clone(), Err("duplicate".into()))
-                .is_empty()
-        );
-        assert!(
-            app.handoff_native_receipt(&thread, request_id + 1, "wrong".into())
-                .is_none()
-        );
-        assert!(matches!(
-            app.handoff_native_receipt(&thread, request_id, "turn-a".into()),
-            Some(Effect::RecordHandoff { .. })
-        ));
-    }
-
-    #[test]
-    fn directed_handoff_fails_closed_on_busy_recipient_and_home_drift() {
-        let mut app = configured();
-        preview(&mut app);
-        app.set_handoff_preview_visible(true);
-        app.threads[1].runtime = RuntimeStatus::Working;
-        reduce(&mut app, Action::InputText("SEND".into()));
-        assert!(reduce(&mut app, Action::CommitInput).is_empty());
-        assert_eq!(app.input_mode, InputMode::Normal);
-
-        let mut app = configured();
-        preview(&mut app);
-        app.set_handoff_preview_visible(true);
-        app.backend_status.codex_home = Some("/other/.codex".into());
-        reduce(&mut app, Action::InputText("SEND".into()));
-        assert!(reduce(&mut app, Action::CommitInput).is_empty());
-    }
-}
+mod tests;

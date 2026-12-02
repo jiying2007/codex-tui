@@ -386,7 +386,10 @@
     "src/runtime_local_edit/workref_tests.rs": 257,
     "src/sqlite_store/tests/transcript_scope.rs": 70,
     "src/app/handoff.rs": 611,
-    "src/workref/delivery.rs": 315
+    "src/workref/delivery.rs": 315,
+    "src/app/handoff/tests.rs": 192,
+    "src/ui/overlays/handoff.rs": 47,
+    "src/ui/provenance/handoff.rs": 79
   },
   "ratchetPolicy": {
     "baseline": "inherit v1.3 Search & Multi-Target ceilings; feature work may only add bounded module-specific ceilings",

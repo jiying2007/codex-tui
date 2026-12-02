@@ -5,6 +5,8 @@ use crate::i18n::UiLanguage;
 use crate::text::sanitize_inline;
 use ratatui::text::Line;
 
+mod handoff;
+
 pub(super) fn model_provider_label(thread: &ThreadSummary, language: UiLanguage) -> String {
     let unknown = if language.is_simplified_chinese() {
         "未知"
@@ -88,16 +90,6 @@ pub(super) fn manual_workref_lines(app: &AppState, thread_id: &str) -> Vec<Line<
             .take(3)
             .map(|e| format!("{}={}", e.kind, e.result))
             .collect::<Vec<_>>();
-        let prepared = item
-            .handoffs
-            .iter()
-            .filter(|handoff| handoff.status == "prepared")
-            .count();
-        let acknowledged = item
-            .handoffs
-            .iter()
-            .filter(|handoff| handoff.status == "acknowledged")
-            .count();
         let contract = if contracts.is_empty() {
             "none".into()
         } else {
@@ -109,8 +101,9 @@ pub(super) fn manual_workref_lines(app: &AppState, thread_id: &str) -> Vec<Line<
             evidence.join(",")
         };
         lines.push(Line::from(sanitize_inline(&format!(
-            "  C:{contract} · E:{result} · handoff prepared={prepared} ack={acknowledged}",
+            "  C:{contract} · E:{result}",
         ))));
+        lines.extend(handoff::status_lines(item, alias));
     }
     if links.len() > 2 {
         lines.push(Line::from(if app.language.is_simplified_chinese() {
