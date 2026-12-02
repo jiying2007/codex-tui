@@ -65,6 +65,7 @@ pub fn collaboration_report(ledger: &WorkRefLedger, key: &str) -> Result<Value> 
             "toAlias": handoff.to_alias,
             "replyTo": handoff.reply_to,
             "status": handoff.status,
+            "observedAssistantItemIds": handoff.observed_assistant_items,
             "receiptAuthority": if native {
                 "native-turn"
             } else if handoff.status == "acknowledged" {

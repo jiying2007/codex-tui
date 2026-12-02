@@ -102,30 +102,15 @@ fn cancellation_during_reservation_never_dispatches_native_turn() {
         app.finish_handoff_reservation(intent, Ok((ledger, index)))
             .is_empty()
     );
-    assert_eq!(app.workref_ledger.items["BUG17"].handoffs[0].status, "unknown");
-    assert_eq!(app.workref_ledger.items["BUG17"].handoffs[1].status, "prepared");
+    assert_eq!(
+        app.workref_ledger.items["BUG17"].handoffs[0].status,
+        "unknown"
+    );
+    assert_eq!(
+        app.workref_ledger.items["BUG17"].handoffs[1].status,
+        "prepared"
+    );
     assert!(app.advance_handoff_batch(Instant::now()).is_none());
 }
 
-#[test]
-fn failure_timeout_or_duplicate_recipient_cannot_expand_batch() {
-    let mut app = batch_app();
-    let origin = app.threads[0].id.clone();
-    assert!(app.handoff_preview_plan(&origin, "BUG17 #0,#0").is_err());
-    let intent = confirm(&mut app);
-    let mut ledger = settle_first(&mut app, intent);
-    ledger.item_mut("BUG17").unwrap().handoffs[0].status = "failed".into();
-    app.finish_handoff_observation(Ok(ledger));
-    let effects = app.advance_handoff_batch(Instant::now()).unwrap();
-    assert!(!effects.iter().any(|effect| matches!(effect, Effect::ReserveHandoff(_))));
-    assert!(app.handoff_batch.is_none());
-
-    let mut app = batch_app();
-    let intent = confirm(&mut app);
-    let _ = settle_first(&mut app, intent);
-    let effects = app
-        .advance_handoff_batch(Instant::now() + std::time::Duration::from_secs(901))
-        .unwrap();
-    assert!(!effects.iter().any(|effect| matches!(effect, Effect::ReserveHandoff(_))));
-    assert!(app.handoff_batch.is_none());
-}
+mod failures;

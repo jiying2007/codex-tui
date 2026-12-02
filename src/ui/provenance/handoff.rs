@@ -52,6 +52,7 @@ mod tests {
                 reply_to: None,
                 status: status.into(),
                 receipt: None,
+                observed_assistant_items: vec![],
             });
         }
         item.handoffs.push(HandoffRef {
@@ -61,6 +62,7 @@ mod tests {
             reply_to: None,
             status: "completed".into(),
             receipt: Some("native-turn:other-turn".into()),
+            observed_assistant_items: vec![],
         });
         let text = status_lines(&item, "soc")
             .iter()

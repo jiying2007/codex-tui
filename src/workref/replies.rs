@@ -81,6 +81,7 @@ impl WorkRefLedger {
             reply_to,
             status: "prepared".into(),
             receipt: None,
+            observed_assistant_items: vec![],
         };
         candidate.validate(&item.sessions)?;
         item.validate_reply(

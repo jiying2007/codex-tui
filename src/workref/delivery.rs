@@ -2,6 +2,9 @@
 use super::{HandoffRef, SessionRef, WorkRefLedger, bounded};
 use anyhow::{Result, ensure};
 
+mod observation;
+pub(super) use observation::validate_observed_items;
+
 /// Captured local references and the exact recipient CWD shown to the operator.
 /// This is not an authorization token; the live actor must recheck the recipient.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -140,61 +143,7 @@ pub fn native_terminal_state(
     }
 }
 
-fn terminal_observation(
-    sessions: &std::collections::BTreeMap<String, SessionRef>,
-    handoff: &HandoffRef,
-    target: &str,
-    home: &str,
-    page: &crate::conversation::ConversationPage,
-) -> Option<&'static str> {
-    let to = sessions.get(&handoff.to_alias)?;
-    if handoff.status != "submitted"
-        || to.target_identity != target
-        || to.codex_home != home
-        || to.thread_id != page.thread_id.0
-    {
-        return None;
-    }
-    native_terminal_state(
-        page,
-        handoff.receipt.as_deref()?.strip_prefix("native-turn:")?,
-    )
-}
-
-pub fn has_terminal_observation(
-    ledger: &WorkRefLedger,
-    target: &str,
-    home: &str,
-    page: &crate::conversation::ConversationPage,
-) -> bool {
-    ledger.items.values().any(|item| {
-        item.handoffs.iter().any(|handoff| {
-            terminal_observation(&item.sessions, handoff, target, home, page).is_some()
-        })
-    })
-}
-
-/// Derive terminal observations only from the exact recipient and exact Turn.
-/// Absence (including bounded history) is not proof of failure or completion.
-pub fn observe_native_turns(
-    ledger: &mut WorkRefLedger,
-    target: &str,
-    home: &str,
-    page: &crate::conversation::ConversationPage,
-) -> bool {
-    let mut changed = false;
-    for item in ledger.items.values_mut() {
-        for handoff in &mut item.handoffs {
-            let Some(state) = terminal_observation(&item.sessions, handoff, target, home, page)
-            else {
-                continue;
-            };
-            handoff.status = state.into();
-            changed = true;
-        }
-    }
-    changed
-}
+pub use observation::{has_terminal_observation, observe_native_turns};
 
 #[cfg(test)]
 mod tests;

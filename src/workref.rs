@@ -88,6 +88,8 @@ pub struct HandoffRef {
     /// Prepared is NOT transmitted. Acknowledged requires a manual receipt.
     pub status: String,
     pub receipt: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub observed_assistant_items: Vec<String>,
 }
 
 fn bounded(label: &str, value: &str, limit: usize) -> Result<()> {
@@ -368,6 +370,7 @@ impl HandoffRef {
                 "receipt only valid for an acknowledged or natively submitted handoff"
             );
         }
+        delivery::validate_observed_items(self)?;
         Ok(())
     }
 }

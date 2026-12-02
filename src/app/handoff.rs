@@ -394,7 +394,9 @@ impl AppState {
         {
             self.handoff_state = HandoffState::Idle;
             self.handoff_batch = None;
-            self.handoff_notice("reservation retained as unknown; consent or target changed; no send");
+            self.handoff_notice(
+                "reservation retained as unknown; consent or target changed; no send",
+            );
             return vec![];
         }
         let id = ThreadId::new(intent.to.thread_id.clone());

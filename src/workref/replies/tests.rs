@@ -72,13 +72,7 @@ fn invalid_parent_direction_and_cycles_fail_closed() {
         .unwrap();
     assert!(
         ledger
-            .prepare_correlated_handoff(
-                "TASK",
-                "c".into(),
-                "a".into(),
-                "spoof".into(),
-                Some(0),
-            )
+            .prepare_correlated_handoff("TASK", "c".into(), "a".into(), "spoof".into(), Some(0),)
             .is_err()
     );
     let index = ledger.prepare_reply("TASK", 0, "result".into()).unwrap();
