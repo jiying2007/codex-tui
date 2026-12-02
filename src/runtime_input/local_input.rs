@@ -17,9 +17,9 @@ pub(super) fn handle(app: &mut AppState, key: KeyEvent, plain: bool) -> Vec<Effe
         KeyCode::Enter if plain => Action::CommitInput,
         KeyCode::Backspace => Action::InputBackspace,
         KeyCode::Char(character)
-            if !key.modifiers.intersects(
-                KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER,
-            ) =>
+            if !key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER) =>
         {
             Action::InputChar(character)
         }

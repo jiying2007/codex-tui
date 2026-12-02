@@ -48,7 +48,9 @@ fn prepared_and_reply_rows_are_selectable_without_command_syntax() {
     app.move_handoff_picker(1);
     assert!(reduce(&mut app, Action::CommitInput).is_empty());
     assert!(
-        app.handoff_preview_lines().join("\n").contains("inspect r3")
+        app.handoff_preview_lines()
+            .join("\n")
+            .contains("inspect r3")
     );
     reduce(&mut app, Action::CancelInput);
 
@@ -63,7 +65,9 @@ fn prepared_and_reply_rows_are_selectable_without_command_syntax() {
     reduce(&mut app, Action::InputText("checked".into()));
     assert!(reduce(&mut app, Action::CommitInput).is_empty());
     assert!(
-        app.handoff_preview_lines().join("\n").contains("reply to #0")
+        app.handoff_preview_lines()
+            .join("\n")
+            .contains("reply to #0")
     );
     app.set_handoff_preview_visible(true);
     let effects = reduce(&mut app, Action::CommitInput);

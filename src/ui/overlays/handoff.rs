@@ -6,10 +6,7 @@ pub(super) fn render(frame: &mut Frame<'_>, app: &AppState) {
     use unicode_segmentation::UnicodeSegmentation;
     let area = frame.area();
     let width = usize::from(area.width.saturating_sub(2));
-    let mut lines = vec![
-        format!("> {}", app.input_buffer),
-        app.handoff_editor_hint(),
-    ];
+    let mut lines = vec![format!("> {}", app.input_buffer), app.handoff_editor_hint()];
     lines.extend(app.handoff_preview_lines());
     if let Some(notice) = &app.mutation_notice {
         lines.push(truncate_display(&sanitize_inline(notice), width));

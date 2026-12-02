@@ -5,7 +5,7 @@ const MAX_ROWS: usize = 128;
 const VISIBLE_ROWS: usize = 5;
 
 #[derive(Clone, Debug)]
-pub(super) struct Picker {
+pub(in crate::app) struct Picker {
     rows: Vec<Row>,
     selected: usize,
     limited: bool,
@@ -29,14 +29,10 @@ impl Row {
         let intent = &self.intent;
         let action = match self.kind {
             Choice::New => local_text(language, "Send", "发送").to_owned(),
-            Choice::Prepared(index) => format!(
-                "{} #{index}",
-                local_text(language, "Prepared", "待发送")
-            ),
-            Choice::Reply(index) => format!(
-                "{} #{index}",
-                local_text(language, "Reply", "回复")
-            ),
+            Choice::Prepared(index) => {
+                format!("{} #{index}", local_text(language, "Prepared", "待发送"))
+            }
+            Choice::Reply(index) => format!("{} #{index}", local_text(language, "Reply", "回复")),
         };
         format!(
             "{action} · {} · {} · {}",
