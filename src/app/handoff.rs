@@ -3,6 +3,8 @@ use super::*;
 use crate::workref::{SessionRef, delivery::DeliveryIntent};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+pub(super) mod batch;
+
 #[derive(Debug, Default)]
 pub(super) struct PreviewVisibility(AtomicBool);
 
@@ -40,6 +42,7 @@ pub(super) enum HandoffState {
 impl AppState {
     pub fn handoff_delivery_available(&self) -> bool {
         matches!(self.handoff_state, HandoffState::Idle)
+            && self.handoff_batch.is_none()
             && !self.workref_link_pending
             && self.planning_store_error.is_none()
             && self.workref_scope_identity().is_some()
@@ -119,52 +122,53 @@ impl AppState {
                 && session.codex_home == scope.1
                 && session.thread_id == origin.0
         };
-        let (from_alias, to_alias, summary, reply_to) = if let Some(index) = selection.strip_prefix('#') {
-            let index: usize = index.parse()?;
-            let handoff = item
-                .handoffs
-                .get(index)
-                .ok_or_else(|| anyhow::anyhow!("unknown handoff index"))?;
-            anyhow::ensure!(handoff.status == "prepared", "handoff not prepared");
-            anyhow::ensure!(
-                fields.next().is_none(),
-                "prepared handoff takes only KEY #index"
-            );
-            (
-                handoff.from_alias.clone(),
-                handoff.to_alias.clone(),
-                handoff.summary.clone(),
-                handoff.reply_to,
-            )
-        } else if let Some(index) = selection.strip_prefix('@') {
-            let index: usize = index.parse()?;
-            let (from, to) = item.reply_route(index)?;
-            anyhow::ensure!(
-                is_origin(&item.sessions[from]),
-                "select the original recipient to reply"
-            );
-            (
-                from.to_owned(),
-                to.to_owned(),
-                fields.next().unwrap_or_default().trim().to_string(),
-                Some(index),
-            )
-        } else {
-            let mut matches = item
-                .sessions
-                .iter()
-                .filter(|(_, session)| is_origin(session));
-            let (alias, _) = matches
-                .next()
-                .ok_or_else(|| anyhow::anyhow!("selected source is not linked"))?;
-            anyhow::ensure!(matches.next().is_none(), "source aliases are ambiguous");
-            (
-                alias.clone(),
-                selection.to_string(),
-                fields.next().unwrap_or_default().trim().to_string(),
-                None,
-            )
-        };
+        let (from_alias, to_alias, summary, reply_to) =
+            if let Some(index) = selection.strip_prefix('#') {
+                let index: usize = index.parse()?;
+                let handoff = item
+                    .handoffs
+                    .get(index)
+                    .ok_or_else(|| anyhow::anyhow!("unknown handoff index"))?;
+                anyhow::ensure!(handoff.status == "prepared", "handoff not prepared");
+                anyhow::ensure!(
+                    fields.next().is_none(),
+                    "prepared handoff takes only KEY #index"
+                );
+                (
+                    handoff.from_alias.clone(),
+                    handoff.to_alias.clone(),
+                    handoff.summary.clone(),
+                    handoff.reply_to,
+                )
+            } else if let Some(index) = selection.strip_prefix('@') {
+                let index: usize = index.parse()?;
+                let (from, to) = item.reply_route(index)?;
+                anyhow::ensure!(
+                    is_origin(&item.sessions[from]),
+                    "select the original recipient to reply"
+                );
+                (
+                    from.to_owned(),
+                    to.to_owned(),
+                    fields.next().unwrap_or_default().trim().to_string(),
+                    Some(index),
+                )
+            } else {
+                let mut matches = item
+                    .sessions
+                    .iter()
+                    .filter(|(_, session)| is_origin(session));
+                let (alias, _) = matches
+                    .next()
+                    .ok_or_else(|| anyhow::anyhow!("selected source is not linked"))?;
+                anyhow::ensure!(matches.next().is_none(), "source aliases are ambiguous");
+                (
+                    alias.clone(),
+                    selection.to_string(),
+                    fields.next().unwrap_or_default().trim().to_string(),
+                    None,
+                )
+            };
         let from = item
             .sessions
             .get(&from_alias)
@@ -221,8 +225,9 @@ impl AppState {
                     self.handoff_notice("source or Target/Home changed; no message sent");
                     return vec![];
                 }
-                match self.handoff_intent(&origin, &self.input_buffer) {
-                    Ok(intent) => {
+                match self.handoff_preview_plan(&origin, &self.input_buffer) {
+                    Ok((intent, batch)) => {
+                        self.handoff_batch = batch;
                         self.handoff_state = HandoffState::Preview {
                             origin,
                             intent: Box::new(intent),
@@ -239,14 +244,20 @@ impl AppState {
                 intent,
                 visible,
             } => {
-                if !visible.0.load(Ordering::Relaxed) || self.input_buffer != "SEND" {
-                    self.handoff_notice("type SEND to confirm the displayed recipient and message");
+                if !visible.0.load(Ordering::Relaxed)
+                    || self.input_buffer != self.handoff_confirmation()
+                {
+                    self.handoff_notice(format!(
+                        "type {} after reviewing the complete preview",
+                        self.handoff_confirmation()
+                    ));
                     return vec![];
                 }
                 if !self.handoff_origin_current(&origin)
                     || self.handoff_recipient_cwd(&intent.to).as_deref()
                         != Some(intent.expected_cwd.as_str())
                     || intent.validate(&self.workref_ledger).is_err()
+                    || !self.batch_preview_ready()
                 {
                     self.cancel_handoff_delivery();
                     self.handoff_notice("recipient identity or readiness changed; no message sent");
@@ -254,6 +265,7 @@ impl AppState {
                 }
                 self.input_mode = InputMode::Normal;
                 self.input_buffer.clear();
+                self.start_handoff_batch(Instant::now());
                 self.handoff_state = HandoffState::Reserving(intent.clone());
                 return vec![Effect::ReserveHandoff(intent)];
             }
@@ -268,6 +280,7 @@ impl AppState {
             HandoffState::Select { .. } | HandoffState::Preview { .. }
         ) {
             self.handoff_state = HandoffState::Idle;
+            self.handoff_batch = None;
             self.input_mode = InputMode::Normal;
             self.input_buffer.clear();
         }
@@ -285,6 +298,9 @@ impl AppState {
     }
 
     pub fn handoff_preview_lines(&self) -> Vec<String> {
+        if let Some(lines) = self.batch_preview_lines() {
+            return lines;
+        }
         if let HandoffState::Preview { intent, .. } = &self.handoff_state {
             let mut lines = vec![
                 "REVIEW EXACT RECIPIENT / 核对准确接收方".into(),
@@ -362,6 +378,7 @@ impl AppState {
         };
         self.install_workrefs(Some(ledger));
         if self.should_quit
+            || !self.batch_allows_reservation(&intent, index, Instant::now())
             || self.handoff_recipient_cwd(&intent.to).as_deref()
                 != Some(intent.expected_cwd.as_str())
             || intent.validate(&self.workref_ledger).is_err()
@@ -376,12 +393,14 @@ impl AppState {
                 })
         {
             self.handoff_state = HandoffState::Idle;
-            self.handoff_notice("reservation retained as unknown; target changed; no send");
+            self.handoff_batch = None;
+            self.handoff_notice("reservation retained as unknown; consent or target changed; no send");
             return vec![];
         }
         let id = ThreadId::new(intent.to.thread_id.clone());
         let Some(request_id) = self.prompt_submissions.begin(&id) else {
             self.handoff_state = HandoffState::Idle;
+            self.handoff_batch = None;
             self.handoff_notice("native prompt already pending; reservation retained; no send");
             return vec![];
         };
@@ -488,12 +507,13 @@ impl AppState {
     }
 
     pub fn handoff_worker_stopped(&mut self, error: &str) {
-        if !matches!(self.handoff_state, HandoffState::Idle) {
+        if !matches!(self.handoff_state, HandoffState::Idle) || self.handoff_batch.is_some() {
             self.handoff_storage_uncertain(error);
         }
     }
 
     pub fn handoff_storage_uncertain(&mut self, error: &str) {
+        self.handoff_batch = None;
         self.handoff_state = HandoffState::Idle;
         self.install_workrefs(None);
         if self.input_mode == InputMode::HandoffDelivery {

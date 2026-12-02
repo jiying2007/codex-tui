@@ -35,8 +35,6 @@ fn is_plain_press(key: KeyEvent) -> bool {
     key.kind == KeyEventKind::Press && key.modifiers == KeyModifiers::NONE
 }
 fn is_terminal_release_key(key: KeyEvent) -> bool {
-    // Switch only on a fresh Alt+T press. Keep Ctrl+] as the one-way fallback;
-    // a held key must never bounce between the app and the same PTY.
     key.kind == KeyEventKind::Press
         && ((key.code == KeyCode::Char('t') && key.modifiers == KeyModifiers::ALT)
             || (matches!(key.code, KeyCode::Char(']') | KeyCode::Char('5'))
@@ -48,8 +46,6 @@ pub(crate) fn handle_key(app: &mut AppState, key: KeyEvent) -> Vec<Effect> {
         return vec![];
     }
     let plain = is_plain_press(key);
-    // Details are a local reading surface. No approval or global write shortcut
-    // can reach the request while the operator is still inspecting its scope.
     if app.request_details_open() {
         let action = match key.code {
             KeyCode::Esc => Action::CloseRequestDetails,
@@ -67,7 +63,6 @@ pub(crate) fn handle_key(app: &mut AppState, key: KeyEvent) -> Vec<Effect> {
         if is_terminal_release_key(key) {
             return reduce(app, Action::SetTerminalFocus(false));
         }
-        // A held shortcut must neither toggle focus nor leak Alt+T to the shell.
         if key.code == KeyCode::Char('t')
             && key.modifiers == KeyModifiers::ALT
             && key.kind == KeyEventKind::Repeat
@@ -84,7 +79,6 @@ pub(crate) fn handle_key(app: &mut AppState, key: KeyEvent) -> Vec<Effect> {
             .map(|bytes| vec![Effect::TerminalInput(bytes)])
             .unwrap_or_default();
     }
-
     if app.target_lookup.is_some() {
         return crate::runtime_target_lookup::handle_key(app, key);
     }
@@ -170,6 +164,12 @@ pub(crate) fn handle_key(app: &mut AppState, key: KeyEvent) -> Vec<Effect> {
         return reduce(app, action);
     }
 
+    if key.modifiers == KeyModifiers::CONTROL
+        && key.code == KeyCode::Char('g')
+        && let Some(effects) = app.stop_active_handoff_batch()
+    {
+        return effects;
+    }
     if app.view_kind() == ViewKind::Thread
         && let Some(request) = app.current_pending_request()
     {

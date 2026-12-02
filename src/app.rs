@@ -135,7 +135,7 @@ pub struct AppState {
     workref_link_intent: Option<workref_link::WorkrefLinkIntent>,
     pub workref_link_pending: bool,
     handoff_state: handoff::HandoffState,
-    /// Startup-only local manual references; never authorizes cross-Target actions.
+    handoff_batch: Option<handoff::batch::HandoffBatch>,
     pub(crate) workref_ledger: Arc<WorkRefLedger>,
     /// Invalid/undecodable local G2/G3 state must not render as 'no links'.
     pub workref_unavailable: bool,

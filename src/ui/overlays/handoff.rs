@@ -8,7 +8,7 @@ pub(super) fn render(frame: &mut Frame<'_>, app: &AppState) {
     let width = usize::from(area.width.saturating_sub(2));
     let mut lines = vec![
         format!("> {}", app.input_buffer),
-        "KEY ALIAS summary / KEY #index / KEY @index reply; SEND; Esc".into(),
+        "KEY ALIAS text / KEY #index / KEY @index reply / KEY #0,#1; Esc".into(),
     ];
     lines.extend(app.handoff_preview_lines());
     if let Some(notice) = &app.mutation_notice {

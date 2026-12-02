@@ -3,7 +3,6 @@ use super::*;
 /// Centralized watch ownership applies even to reducer routes that return early.
 /// History-cache eviction does not imply an active backend subscription.
 pub(super) fn reconcile(state: &mut AppState, mut effects: Vec<Effect>) -> Vec<Effect> {
-    // Provisional owners are only unresolved watches, never tombstones.
     state.unregistered_watches.retain(|id| {
         state.watched_conversations.contains(id) && !state.thread_index_by_id.contains_key(id)
     });
@@ -28,6 +27,7 @@ pub(super) fn reconcile(state: &mut AppState, mut effects: Vec<Effect>) -> Vec<E
     let mut owners = BTreeSet::new();
     if !state.should_quit {
         owners.extend(reachable_threads(state));
+        owners.extend(state.batch_watch_owner().map(str::to_owned));
         owners.extend(
             state
                 .prompt_submissions

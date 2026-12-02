@@ -395,6 +395,10 @@ async fn run_app(fake_mode: bool, target_override: Option<&str>) -> Result<()> {
             );
             apply_effects(&mut app, registry.as_ref(), &mut services, registry_effects)?;
             needs_render |= registry_changes.any;
+            if let Some(effects) = app.advance_handoff_batch(Instant::now()) {
+                needs_render = true;
+                apply_effects(&mut app, registry.as_ref(), &mut services, effects)?;
+            }
             if registry_changes.registry_projection {
                 let effects = reduce(&mut app, Action::RefreshGitProjections);
                 apply_effects(&mut app, registry.as_ref(), &mut services, effects)?;

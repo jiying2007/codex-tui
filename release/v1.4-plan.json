@@ -394,7 +394,11 @@
     "src/workref/delivery/tests.rs": 159,
     "src/app/handoff/tests/replies.rs": 36,
     "src/workref/report.rs": 158,
-    "src/workref/cli/handoff_text.rs": 92
+    "src/workref/cli/handoff_text.rs": 92,
+    "src/workref/delivery/tests/reply.rs": 48,
+    "src/workref/replies/tests.rs": 99,
+    "src/app/handoff/batch.rs": 280,
+    "src/app/handoff/tests/batch.rs": 143
   },
   "ratchetPolicy": {
     "baseline": "inherit v1.3 Search & Multi-Target ceilings; feature work may only add bounded module-specific ceilings",

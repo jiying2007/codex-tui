@@ -49,7 +49,10 @@ pub fn collaboration_report(ledger: &WorkRefLedger, key: &str) -> Result<Value> 
             .entry((&handoff.from_alias, &handoff.to_alias))
             .or_default()
             .push(index);
-        let native = matches!(handoff.status.as_str(), "submitted" | "completed" | "failed");
+        let native = matches!(
+            handoff.status.as_str(),
+            "submitted" | "completed" | "failed"
+        );
         if matches!(
             handoff.status.as_str(),
             "prepared" | "unknown" | "submitted" | "failed"
