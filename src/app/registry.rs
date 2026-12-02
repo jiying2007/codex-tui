@@ -10,6 +10,15 @@ impl AppState {
             .count()
     }
 
+    pub(super) fn native_write_allowed(&self, id: &ThreadId) -> bool {
+        self.thread_by_id(id)
+            .is_none_or(|thread| thread.runtime != RuntimeStatus::ExternalWriter)
+    }
+
+    pub(super) fn writable_current_thread_id(&self) -> Option<&ThreadId> {
+        self.current_thread_id().filter(|id| self.native_write_allowed(id))
+    }
+
     pub fn visible_indices(&self) -> Vec<usize> {
         self.visible_indices_with_match_count().0
     }

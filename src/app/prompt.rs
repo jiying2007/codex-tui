@@ -64,7 +64,7 @@ impl PendingSubmissions {
 }
 
 pub(super) fn submit(state: &mut AppState) -> Vec<Effect> {
-    let Some(thread_id) = state.current_thread_id().cloned() else {
+    let Some(thread_id) = state.writable_current_thread_id().cloned() else {
         return vec![];
     };
     let Some(conversation) = state.conversations.get(&thread_id.0) else {

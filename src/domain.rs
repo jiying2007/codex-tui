@@ -175,9 +175,14 @@ pub enum RuntimeStatus {
     SystemError,
     Inactive,
     Unknown,
+    ExternalWriter,
 }
 
 impl RuntimeStatus {
+    pub const fn prioritized_live(&self) -> bool {
+        matches!(self, Self::Working | Self::WaitingHuman | Self::ExternalWriter)
+    }
+
     pub const fn label(&self) -> &'static str {
         match self {
             Self::Working => "WORKING",
@@ -186,6 +191,7 @@ impl RuntimeStatus {
             Self::SystemError => "ERROR",
             Self::Inactive => "IDLE",
             Self::Unknown => "UNKNOWN",
+            Self::ExternalWriter => "OWNED",
         }
     }
 }

@@ -137,7 +137,8 @@ impl AppState {
             return true;
         };
         let source = &batch.entries[0].intent.from;
-        self.handoff_session_cwd(source).as_deref() == Some(call.cwd.as_str())
+        self.native_write_allowed(&ThreadId::new(source.thread_id.clone()))
+            && self.handoff_session_cwd(source).as_deref() == Some(call.cwd.as_str())
             && self
                 .conversations
                 .get(&source.thread_id)
