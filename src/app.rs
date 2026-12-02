@@ -38,6 +38,7 @@ use std::{sync::Arc, time::Instant};
 mod composer;
 mod context_menu;
 mod forge_review;
+mod handoff;
 mod help_scroll;
 mod history_cache;
 mod lifecycle;
@@ -133,7 +134,8 @@ pub struct AppState {
     operator_local: operator_scope::OperatorLocal,
     workref_link_intent: Option<workref_link::WorkrefLinkIntent>,
     pub workref_link_pending: bool,
-    /// Startup-only local manual references; never authorizes cross-Target actions.
+    handoff_state: handoff::HandoffState,
+    handoff_batch: Option<handoff::batch::HandoffBatch>,
     pub(crate) workref_ledger: Arc<WorkRefLedger>,
     /// Invalid/undecodable local G2/G3 state must not render as 'no links'.
     pub workref_unavailable: bool,

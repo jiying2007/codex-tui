@@ -37,7 +37,7 @@ impl PendingSubmissions {
         }
     }
 
-    fn begin(&mut self, thread_id: &ThreadId) -> Option<u64> {
+    pub(super) fn begin(&mut self, thread_id: &ThreadId) -> Option<u64> {
         if self.by_thread.contains_key(&thread_id.0)
             || self.awaiting_history.contains(&thread_id.0)
             || self.by_thread.len() + self.awaiting_history.len() >= MAX_PENDING
@@ -64,7 +64,7 @@ impl PendingSubmissions {
 }
 
 pub(super) fn submit(state: &mut AppState) -> Vec<Effect> {
-    let Some(thread_id) = state.current_thread_id().cloned() else {
+    let Some(thread_id) = state.writable_current_thread_id().cloned() else {
         return vec![];
     };
     let Some(conversation) = state.conversations.get(&thread_id.0) else {
@@ -137,6 +137,7 @@ pub(super) fn fail(
     request_id: u64,
     error: String,
 ) -> Vec<Effect> {
+    state.handoff_prompt_failed(&thread_id, request_id);
     if state
         .prompt_submissions
         .finish(&thread_id, request_id)

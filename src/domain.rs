@@ -175,6 +175,7 @@ pub enum RuntimeStatus {
     SystemError,
     Inactive,
     Unknown,
+    ExternalWriter,
 }
 
 impl RuntimeStatus {
@@ -186,6 +187,7 @@ impl RuntimeStatus {
             Self::SystemError => "ERROR",
             Self::Inactive => "IDLE",
             Self::Unknown => "UNKNOWN",
+            Self::ExternalWriter => "OWNED",
         }
     }
 }
@@ -239,6 +241,15 @@ pub struct ThreadSummary {
 }
 
 impl ThreadSummary {
+    pub fn prioritized_live(&self) -> bool {
+        self.runtime == RuntimeStatus::ExternalWriter
+            || (self.metadata.loaded == Some(true)
+                && matches!(
+                    self.runtime,
+                    RuntimeStatus::Working | RuntimeStatus::WaitingHuman
+                ))
+    }
+
     pub fn display_title(&self) -> &str {
         self.alias.as_deref().unwrap_or(&self.title)
     }

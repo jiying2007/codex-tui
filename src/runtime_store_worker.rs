@@ -33,6 +33,12 @@ pub(crate) enum StoreEvent {
         key: String,
         result: std::result::Result<(WorkRefLedger, String), String>,
     },
+    HandoffReserved {
+        intent: Box<codex_tui::workref::delivery::DeliveryIntent>,
+        result: std::result::Result<(WorkRefLedger, usize), String>,
+    },
+    HandoffRecorded(std::result::Result<WorkRefLedger, String>),
+    HandoffObserved(std::result::Result<WorkRefLedger, String>),
 }
 enum Request {
     Job(Job),
@@ -185,6 +191,15 @@ impl StoreWorker {
                     StoreEvent::Operator(Some(error)) | StoreEvent::Planning(Err(error), _, _) => {
                         self.error = Some(error.clone());
                     }
+                    StoreEvent::HandoffReserved {
+                        result: Err(error), ..
+                    }
+                    | StoreEvent::HandoffRecorded(Err(error))
+                    | StoreEvent::HandoffObserved(Err(error))
+                        if error.starts_with("SQLite workref") =>
+                    {
+                        self.error = Some(error.clone());
+                    }
                     StoreEvent::WorkrefLinked {
                         result: Err(error), ..
                     } if error.starts_with("SQLite workref") => {
@@ -206,6 +221,15 @@ impl StoreWorker {
         while let Ok(event) = self.events.try_recv() {
             match event {
                 StoreEvent::Operator(Some(error)) | StoreEvent::Planning(Err(error), _, _) => {
+                    failure.get_or_insert(error);
+                }
+                StoreEvent::HandoffReserved {
+                    result: Err(error), ..
+                }
+                | StoreEvent::HandoffRecorded(Err(error))
+                | StoreEvent::HandoffObserved(Err(error))
+                    if error.starts_with("SQLite workref") =>
+                {
                     failure.get_or_insert(error);
                 }
                 StoreEvent::WorkrefLinked {

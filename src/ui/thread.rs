@@ -235,7 +235,20 @@ pub(super) fn render_thread(frame: &mut Frame<'_>, app: &AppState, thread_id: &s
     );
     render_item_scrollbar(frame, chunks[1], scrollbar.0, scrollbar.1, scrollbar.2);
 
-    let (composer_title, composer_text) = if app.input_mode == InputMode::UserInput {
+    let (composer_title, composer_text) = if thread
+        .is_some_and(|thread| thread.runtime == crate::domain::RuntimeStatus::ExternalWriter)
+        && pending_request.is_none()
+    {
+        (
+            tr(app, " Read-only · external writer ", " 只读 · 其他 Codex 进程占用 "),
+            tr(
+                app,
+                "History snapshot only; close the other owner and reopen before sending. Draft retained.",
+                "仅查看历史快照；关闭原会话后重新打开才可发送。草稿保留。",
+            )
+            .to_owned(),
+        )
+    } else if app.input_mode == InputMode::UserInput {
         let question = app.current_user_input_question();
         let displayed_answer = if question.is_none_or(|question| question.is_secret) {
             "*".repeat(app.input_buffer.chars().count())
@@ -305,6 +318,21 @@ pub(super) fn render_thread(frame: &mut Frame<'_>, app: &AppState, thread_id: &s
             .scroll((composer_top, 0)),
         chunks[2],
     );
+    // A directed handoff may fail in another thread: keep its operator notice
+    // visible here without replacing the native approval controls.
+    if pending_request.is_none()
+        && app.input_mode == InputMode::Normal
+        && let Some(notice) = &app.mutation_notice
+    {
+        frame.render_widget(
+            Paragraph::new(crate::text::truncate_display(
+                notice,
+                usize::from(chunks[3].width),
+            )),
+            chunks[3],
+        );
+        return;
+    }
     frame.render_widget(
         Paragraph::new(tr(
             app,

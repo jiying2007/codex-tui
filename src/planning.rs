@@ -952,7 +952,7 @@ fn derive_stage(
         RuntimeStatus::Inactive if overlay.manual_ready => {
             (WorkflowStage::Ready, "selected locally as ready".into())
         }
-        RuntimeStatus::Inactive | RuntimeStatus::Unknown => (
+        RuntimeStatus::Inactive | RuntimeStatus::Unknown | RuntimeStatus::ExternalWriter => (
             WorkflowStage::Inbox,
             "Codex runtime does not establish readiness".into(),
         ),

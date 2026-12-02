@@ -573,7 +573,8 @@ fn bootstrap_registry_completeness_follows_actual_pagination_exhaustion() {
             .unwrap()
             .contains("registry_complete: true")
     );
-    assert!(production.contains("apply_registry_source_coverage(&mut status, scope);"));
+    let actor = include_str!("registry_actor.rs");
+    assert!(actor.contains("apply_registry_source_coverage(&mut status, scope);"));
 }
 
 #[test]
@@ -586,10 +587,7 @@ fn startup_registry_hydration_is_pagewise_and_command_priority() {
         .split("#[cfg(test)]")
         .next()
         .expect("production source");
-    let actor = production
-        .split("async fn run_registry_actor")
-        .nth(1)
-        .expect("registry actor");
+    let actor = include_str!("registry_actor.rs");
     let command = actor
         .find("command = command_rx.recv()")
         .expect("command branch");
@@ -728,7 +726,7 @@ fn loaded_metadata_hydration_overlays_live_status_on_snapshot() {
 
 #[test]
 fn periodic_registry_reconcile_is_pagewise() {
-    let source = include_str!("../app_server.rs");
+    let source = include_str!("registry_actor.rs");
     let production = source
         .split("#[cfg(test)]")
         .next()

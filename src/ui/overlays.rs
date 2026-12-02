@@ -11,6 +11,8 @@ use ratatui::{
     widgets::{Block, Clear, List, ListState, Paragraph, Wrap},
 };
 
+mod handoff;
+
 pub(super) fn render_command_palette(frame: &mut Frame<'_>, app: &AppState) {
     let matches = app.command_palette_matches();
     let mut lines = vec![Line::from(vec![
@@ -115,6 +117,10 @@ pub(super) fn render_context_actions(frame: &mut Frame<'_>, app: &AppState) {
 }
 
 pub(super) fn render_local_input_overlay(frame: &mut Frame<'_>, app: &AppState) {
+    if app.input_mode == InputMode::HandoffDelivery {
+        handoff::render(frame, app);
+        return;
+    }
     let (title, hint) = match app.input_mode {
         InputMode::TranscriptSearch => (
             tr(app, " Search transcript history ", " 搜索会话全文 "),

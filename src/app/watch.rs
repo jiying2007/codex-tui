@@ -3,7 +3,6 @@ use super::*;
 /// Centralized watch ownership applies even to reducer routes that return early.
 /// History-cache eviction does not imply an active backend subscription.
 pub(super) fn reconcile(state: &mut AppState, mut effects: Vec<Effect>) -> Vec<Effect> {
-    // Provisional owners are only unresolved watches, never tombstones.
     state.unregistered_watches.retain(|id| {
         state.watched_conversations.contains(id) && !state.thread_index_by_id.contains_key(id)
     });
@@ -11,7 +10,8 @@ pub(super) fn reconcile(state: &mut AppState, mut effects: Vec<Effect>) -> Vec<E
         match effect {
             Effect::LoadConversation(id)
             | Effect::LoadOlderConversation { thread_id: id, .. }
-            | Effect::SubmitPrompt { thread_id: id, .. } => {
+            | Effect::SubmitPrompt { thread_id: id, .. }
+            | Effect::SubmitHandoff { thread_id: id, .. } => {
                 track_watch(state, id);
             }
             Effect::JumpToTranscriptHit(hit) => {
@@ -27,6 +27,7 @@ pub(super) fn reconcile(state: &mut AppState, mut effects: Vec<Effect>) -> Vec<E
     let mut owners = BTreeSet::new();
     if !state.should_quit {
         owners.extend(reachable_threads(state));
+        owners.extend(state.batch_watch_owners());
         owners.extend(
             state
                 .prompt_submissions
@@ -41,18 +42,16 @@ pub(super) fn reconcile(state: &mut AppState, mut effects: Vec<Effect>) -> Vec<E
             // Only inspect already watched threads; no global 50k-thread scan.
             if state.thread_index_by_id.contains_key(id) || state.unregistered_watches.contains(id)
             {
-                let active_runtime = state
+                let runtime = state
                     .thread_index_by_id
                     .get(id)
                     .and_then(|index| state.threads.get(*index))
-                    .is_some_and(|thread| {
-                        matches!(
-                            &thread.runtime,
-                            RuntimeStatus::Working | RuntimeStatus::WaitingHuman
-                        )
-                    });
-                let active_turn = state.active_history_watches.contains(id);
-                if active_runtime || active_turn {
+                    .map(|thread| &thread.runtime);
+                let active = matches!(
+                    runtime,
+                    Some(RuntimeStatus::Working | RuntimeStatus::WaitingHuman)
+                ) || state.active_history_watches.contains(id);
+                if active && runtime != Some(&RuntimeStatus::ExternalWriter) {
                     owners.insert(id.clone());
                 }
             }

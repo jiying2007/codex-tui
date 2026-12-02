@@ -55,6 +55,7 @@ pub fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
                 | Effect::LoadOlderConversation { .. }
                 | Effect::JumpToTranscriptHit(_)
                 | Effect::SubmitPrompt { .. }
+                | Effect::SubmitHandoff { .. }
                 | Effect::StopWatchingConversation(_)
         )
     });
@@ -141,6 +142,7 @@ fn reduce_inner(state: &mut AppState, action: Action) -> Vec<Effect> {
             }
             state.backend_status = status;
             state.bind_operator_status();
+            state.handoff_scope_changed();
         }
         Action::RefreshGitProjections => {
             return refresh_git_projections(state);
@@ -265,6 +267,7 @@ fn reduce_inner(state: &mut AppState, action: Action) -> Vec<Effect> {
             }
         }
         Action::BeginWorkrefLink => state.begin_workref_link(),
+        Action::BeginHandoffDelivery => state.begin_handoff_delivery(),
         Action::WorkrefLinkSubmissionRejected(error) => {
             state.workref_link_submission_rejected(error);
         }
@@ -1153,8 +1156,13 @@ fn reduce_inner(state: &mut AppState, action: Action) -> Vec<Effect> {
             | InputMode::UserInput
             | InputMode::Snooze
             | InputMode::Note
-            | InputMode::WorkrefLink => {
-                state.input_buffer.push(character);
+            | InputMode::WorkrefLink
+            | InputMode::HandoffDelivery => {
+                if state.input_mode != InputMode::HandoffDelivery
+                    || state.input_buffer.len() + character.len_utf8() <= 1024
+                {
+                    state.input_buffer.push(character);
+                }
                 if state.input_mode == InputMode::Search {
                     state.filter.clone_from(&state.input_buffer);
                     if filter_requires_locality(&state.filter) {
@@ -1185,8 +1193,13 @@ fn reduce_inner(state: &mut AppState, action: Action) -> Vec<Effect> {
                 | InputMode::UserInput
                 | InputMode::Snooze
                 | InputMode::Note
-                | InputMode::WorkrefLink => {
-                    state.input_buffer.push_str(&text);
+                | InputMode::WorkrefLink
+                | InputMode::HandoffDelivery => {
+                    if state.input_mode != InputMode::HandoffDelivery
+                        || state.input_buffer.len().saturating_add(text.len()) <= 1024
+                    {
+                        state.input_buffer.push_str(&text);
+                    }
                     if state.input_mode == InputMode::Search {
                         state.filter.clone_from(&state.input_buffer);
                         if filter_requires_locality(&state.filter) {
@@ -1211,7 +1224,8 @@ fn reduce_inner(state: &mut AppState, action: Action) -> Vec<Effect> {
             | InputMode::UserInput
             | InputMode::Snooze
             | InputMode::Note
-            | InputMode::WorkrefLink => {
+            | InputMode::WorkrefLink
+            | InputMode::HandoffDelivery => {
                 state.input_buffer.pop();
                 if state.input_mode == InputMode::Search {
                     state.filter.clone_from(&state.input_buffer);
@@ -1230,6 +1244,9 @@ fn reduce_inner(state: &mut AppState, action: Action) -> Vec<Effect> {
                 return vec![];
             }
             let mode = state.input_mode;
+            if mode == InputMode::HandoffDelivery {
+                return state.commit_handoff_delivery();
+            }
             if mode == InputMode::WorkrefLink {
                 return state.commit_workref_link().into_iter().collect();
             }
@@ -1331,6 +1348,10 @@ fn reduce_inner(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::CancelInput => {
             state.alias_target = None;
             let mut search_watch_to_release = None;
+            if state.input_mode == InputMode::HandoffDelivery {
+                state.cancel_handoff_delivery();
+                return vec![];
+            }
             if state.input_mode == InputMode::WorkrefLink {
                 if state.workref_link_pending {
                     state.workref_link_cancel_refused();

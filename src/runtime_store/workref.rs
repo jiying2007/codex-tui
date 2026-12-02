@@ -1,5 +1,5 @@
 use super::RuntimeStore;
-use codex_tui::workref::{SessionRef, WorkRefLedger};
+use codex_tui::workref::{SessionRef, WorkRefLedger, delivery::DeliveryIntent};
 
 fn alias_base(repository: &str) -> String {
     let normalized = repository.replace('\\', "/");
@@ -55,6 +55,62 @@ fn next_alias(ledger: &WorkRefLedger, key: &str, session: &SessionRef) -> Result
 }
 
 impl RuntimeStore {
+    fn mutate_handoff<T>(
+        &mut self,
+        mutation: impl FnOnce(&mut WorkRefLedger) -> anyhow::Result<T>,
+    ) -> Result<(WorkRefLedger, T), String> {
+        if !self.writable {
+            return Err(self
+                .error
+                .clone()
+                .unwrap_or_else(|| "SQLite store is read-only".into()));
+        }
+        let mut ledger = self.sqlite.load_workref_ledger().map_err(|error| {
+            let message = format!("SQLite workref read failed: {error:#}");
+            self.writable = false;
+            self.error = Some(message.clone());
+            message
+        })?;
+        let value = mutation(&mut ledger).map_err(|error| error.to_string())?;
+        self.sqlite.save_workref_ledger(&ledger).map_err(|error| {
+            let message = format!("SQLite workref write failed: {error:#}");
+            self.writable = false;
+            self.error = Some(message.clone());
+            message
+        })?;
+        Ok((ledger, value))
+    }
+
+    pub(crate) fn reserve_handoff(
+        &mut self,
+        intent: &DeliveryIntent,
+    ) -> Result<(WorkRefLedger, usize), String> {
+        self.mutate_handoff(|ledger| intent.reserve(ledger))
+    }
+
+    pub(crate) fn record_handoff(
+        &mut self,
+        intent: &DeliveryIntent,
+        index: usize,
+        turn_id: &str,
+    ) -> Result<WorkRefLedger, String> {
+        self.mutate_handoff(|ledger| intent.record_turn(ledger, index, turn_id))
+            .map(|(ledger, ())| ledger)
+    }
+
+    pub(crate) fn observe_handoff(
+        &mut self,
+        target: &str,
+        home: &str,
+        page: &codex_tui::conversation::ConversationPage,
+    ) -> Result<WorkRefLedger, String> {
+        self.mutate_handoff(|ledger| {
+            codex_tui::workref::delivery::observe_native_turns(ledger, target, home, page);
+            Ok(())
+        })
+        .map(|(ledger, ())| ledger)
+    }
+
     /// Add a manually requested link using the existing exclusive SQLite owner.
     /// The item must already exist; this never creates or updates an external ticket.
     pub(crate) fn link_workref_session(

@@ -145,6 +145,9 @@ impl AppState {
         if self.workref_link_snapshot().is_some() {
             choices.push(Command::LinkWorkItem);
         }
+        if self.handoff_delivery_available() {
+            choices.push(Command::DeliverHandoff);
+        }
         if thread_id.is_some() && !matches!(self.view, View::Review(_)) {
             choices.push(Command::Review);
         }
@@ -203,6 +206,7 @@ impl AppState {
                                 | Command::Snooze
                                 | Command::ContextActions
                                 | Command::LinkWorkItem
+                                | Command::DeliverHandoff
                                 | Command::Help
                         )
                 })

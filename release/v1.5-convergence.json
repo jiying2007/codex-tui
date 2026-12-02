@@ -61,6 +61,7 @@
         "src/transcript_search.rs",
         "src/ui/thread.rs",
         "src/ui/thread/tests.rs",
+        "src/ui/thread/tests/notice.rs",
         "src/user_response.rs",
         "src/app/prompt.rs",
         "src/app/prompt/cleanup.rs",

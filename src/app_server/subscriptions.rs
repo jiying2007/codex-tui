@@ -24,61 +24,14 @@ struct Pending {
 pub(super) struct Subscriptions {
     entries: BTreeMap<String, Entry>,
     pending: Option<Pending>,
+    writer_locks: BTreeSet<String>,
+    read_only: BTreeSet<String>,
 }
 
-pub(super) fn desired(
-    history: &WatchSet,
-    pending: &BTreeMap<RpcRequestId, PendingServerRequest>,
-) -> BTreeSet<String> {
-    let mut ids = history.snapshot();
-    ids.extend(pending.values().filter_map(|request| {
-        request
-            .params
-            .get("threadId")
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-    }));
-    ids
-}
+mod owners;
+pub(super) use owners::{desired, refresh_owned, retire_removed_owners};
 
-pub(super) async fn refresh_owned(
-    rpc: &mut RpcSession,
-    id: ThreadId,
-    history: &WatchSet,
-    tx: &mpsc::Sender<ConversationEvent>,
-) {
-    if history.contains(&id.0) {
-        emit_conversation_load(rpc, id, tx).await;
-    }
-}
-
-pub(super) async fn retire_removed_owners(
-    method: &str,
-    params: &Value,
-    pending: &mut BTreeMap<RpcRequestId, PendingServerRequest>,
-    history: &WatchSet,
-    tx: &mpsc::Sender<ConversationEvent>,
-) {
-    let mut retired = Vec::new();
-    if matches!(method, "thread/archived" | "thread/deleted")
-        && let Some(id) = params.get("threadId").and_then(Value::as_str)
-    {
-        // Authoritative removal invalidates the outstanding requests as well
-        // as view watches. Otherwise a stale approval could resume the removed
-        // thread before a later serverRequest/resolved reaches the actor.
-        pending.retain(|request_id, request| {
-            let keep = request.params.get("threadId").and_then(Value::as_str) != Some(id);
-            if !keep {
-                retired.push(request_id.clone());
-            }
-            keep
-        });
-    }
-    watch_lifecycle::retire_removed_watches(method, params, history, tx).await;
-    for request_id in retired {
-        send_conversation_event(tx, ConversationEvent::InteractiveResolved { request_id }).await;
-    }
-}
+mod external;
 
 impl Subscriptions {
     pub(super) fn confirmed(&self, id: &str) -> bool {
@@ -112,6 +65,7 @@ impl Subscriptions {
         // forgotten when their last owner goes away. There is no tombstone log.
         self.entries
             .retain(|id, entry| entry.confirmed || entry.cleanup || desired.contains(id));
+        self.read_only.retain(|id| desired.contains(id));
         if self.pending.is_some() {
             return None;
         }
@@ -125,9 +79,11 @@ impl Subscriptions {
         desired
             .iter()
             .find(|id| {
-                self.entries
-                    .get(*id)
-                    .is_none_or(|entry| !entry.confirmed && !entry.blocked)
+                !self.external_writer(id)
+                    && self
+                        .entries
+                        .get(*id)
+                        .is_none_or(|entry| !entry.confirmed && !entry.blocked)
                     && (self.entries.contains_key(*id) || self.capacity().is_ok())
             })
             .map(|id| (ThreadId::new(id.clone()), true))
@@ -236,6 +192,10 @@ pub(super) fn response_result(message: &Value, method: &str) -> Result<Value> {
 
 impl RpcSession {
     pub(super) async fn ensure_subscribed(&mut self, id: &ThreadId) -> Result<()> {
+        anyhow::ensure!(
+            !self.subscriptions.external_writer(&id.0),
+            "conversation is read-only; another Codex writer owns it"
+        );
         if self.subscriptions.confirmed(&id.0) {
             return Ok(());
         }
@@ -327,6 +287,9 @@ impl RpcSession {
             Ok(())
         });
         if let Err(error) = result {
+            if pending.subscribe && local_writer::is_writer_conflict(&error, &pending.thread_id) {
+                self.subscriptions.mark_read_only(&pending.thread_id);
+            }
             let entry = self
                 .subscriptions
                 .entries

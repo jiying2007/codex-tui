@@ -85,7 +85,7 @@ impl AppState {
                         && original.cwd == current.cwd
                         && original.saved_view == current.saved_view
                         && original.local_scope == current.local_scope
-                        && (!matches!(choice, Command::LinkWorkItem)
+                        && (!matches!(choice, Command::LinkWorkItem | Command::DeliverHandoff)
                             || original.workref_scope == current.workref_scope)
                         && original
                             .target

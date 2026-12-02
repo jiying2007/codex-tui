@@ -314,6 +314,39 @@ fn g2_bug_requirement_and_g3_two_target_cross_repo_handoff_roundtrip() {
     assert_eq!(after["handoffs"][0]["status"], "acknowledged");
     assert_eq!(after["handoffs"][0]["receipt"], "manual-receiver-ack");
     assert_eq!(after["evidence"][1]["result"], "unknown");
+    let reply = [
+        "workref",
+        "reply",
+        "--key",
+        "BUG17",
+        "--index",
+        "0",
+        "--summary",
+        "checked r3",
+    ];
+    assert!(succeeds(&home, &reply).contains("Handoff #1 saved; no delivery attempted"));
+    assert!(succeeds(&home, &reply).contains("Handoff #1 saved; no delivery attempted"));
+    let before_report = succeeds(&home, &["workref", "show", "--key", "BUG17"]);
+    let report: serde_json::Value = serde_json::from_str(&succeeds(
+        &home,
+        &["workref", "report", "--key", "BUG17", "--json"],
+    ))
+    .unwrap();
+    assert_eq!(report["distinctNativeSessions"], 2);
+    assert_eq!(report["edges"].as_array().unwrap().len(), 2);
+    assert_eq!(report["handoffs"][1]["replyTo"], 0);
+    assert_eq!(report["handoffs"][1]["fromAlias"], "mcu");
+    assert_eq!(report["handoffs"][1]["status"], "prepared");
+    assert_eq!(report["businessAcceptance"], "not-established");
+    assert_eq!(report["liveRegistryVerified"], false);
+    assert_eq!(report["handoffCounts"]["acknowledged"], 1);
+    assert_eq!(report["handoffCounts"]["prepared"], 1);
+    assert!(!report.to_string().contains("manual-receiver-ack"));
+    assert!(!report.to_string().contains("checked r3"));
+    assert_eq!(
+        before_report,
+        succeeds(&home, &["workref", "show", "--key", "BUG17"])
+    );
 }
 
 #[test]

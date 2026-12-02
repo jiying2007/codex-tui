@@ -45,12 +45,12 @@ const WORKREF_HELP: &str = "Usage: codex-tui workref add --key KEY --provider fe
        codex-tui workref evidence --key KEY --kind KIND --source EVIDENCE_REF --revision VERSION --result passed|failed|partial|unknown --environment ENV
        codex-tui workref handoff --key KEY --from SESSION_ALIAS --to SESSION_ALIAS --summary TEXT
        codex-tui workref ack --key KEY --index N --receipt EXPLICIT_RECEIPT
+       codex-tui workref reply --key KEY --index N --summary TEXT | report --key KEY [--json]
        codex-tui workref find --target EXACT_TARGET_ID --home CODEX_HOME --thread THREAD_ID [--json]
        codex-tui workref list [--json] | show --key KEY [--json] | handoff-text --key KEY --index N
 
-All refs are MANUAL/UNVERIFIED until checked against their authoritative source.
-No upstream API, automatic delivery, Codex call or external workflow change.
-A handoff is only prepared; copy it manually, and only record an acknowledgement when received.";
+All manually entered refs remain UNVERIFIED; no upstream API, model call or external workflow change.
+CLI handoff/reply prepares only; send via the exact-recipient TUI confirmation. Report is local/unverified.";
 
 /// Returns help text or a validated invocation to dispatch through existing handlers.
 pub(crate) fn preflight(args: &[String]) -> Result<Option<&'static str>, String> {

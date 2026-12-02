@@ -10,6 +10,7 @@ use codex_tui::{
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 mod composer_keys;
+mod local_input;
 pub(crate) fn handle_paste(app: &mut AppState, text: String) -> Vec<Effect> {
     if text.is_empty() || app.request_details_open() {
         return vec![];
@@ -35,8 +36,6 @@ fn is_plain_press(key: KeyEvent) -> bool {
     key.kind == KeyEventKind::Press && key.modifiers == KeyModifiers::NONE
 }
 fn is_terminal_release_key(key: KeyEvent) -> bool {
-    // Switch only on a fresh Alt+T press. Keep Ctrl+] as the one-way fallback;
-    // a held key must never bounce between the app and the same PTY.
     key.kind == KeyEventKind::Press
         && ((key.code == KeyCode::Char('t') && key.modifiers == KeyModifiers::ALT)
             || (matches!(key.code, KeyCode::Char(']') | KeyCode::Char('5'))
@@ -48,8 +47,6 @@ pub(crate) fn handle_key(app: &mut AppState, key: KeyEvent) -> Vec<Effect> {
         return vec![];
     }
     let plain = is_plain_press(key);
-    // Details are a local reading surface. No approval or global write shortcut
-    // can reach the request while the operator is still inspecting its scope.
     if app.request_details_open() {
         let action = match key.code {
             KeyCode::Esc => Action::CloseRequestDetails,
@@ -67,7 +64,6 @@ pub(crate) fn handle_key(app: &mut AppState, key: KeyEvent) -> Vec<Effect> {
         if is_terminal_release_key(key) {
             return reduce(app, Action::SetTerminalFocus(false));
         }
-        // A held shortcut must neither toggle focus nor leak Alt+T to the shell.
         if key.code == KeyCode::Char('t')
             && key.modifiers == KeyModifiers::ALT
             && key.kind == KeyEventKind::Repeat
@@ -84,7 +80,6 @@ pub(crate) fn handle_key(app: &mut AppState, key: KeyEvent) -> Vec<Effect> {
             .map(|bytes| vec![Effect::TerminalInput(bytes)])
             .unwrap_or_default();
     }
-
     if app.target_lookup.is_some() {
         return crate::runtime_target_lookup::handle_key(app, key);
     }
@@ -154,22 +149,15 @@ pub(crate) fn handle_key(app: &mut AppState, key: KeyEvent) -> Vec<Effect> {
         return reduce(app, action);
     }
     if app.input_mode != InputMode::Normal {
-        let action = match key.code {
-            KeyCode::Esc => Action::CancelInput,
-            KeyCode::Enter if plain => Action::CommitInput,
-            KeyCode::Backspace => Action::InputBackspace,
-            KeyCode::Char(character)
-                if !key.modifiers.intersects(
-                    KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER,
-                ) =>
-            {
-                Action::InputChar(character)
-            }
-            _ => return vec![],
-        };
-        return reduce(app, action);
+        return local_input::handle(app, key, plain);
     }
 
+    if key.modifiers == KeyModifiers::CONTROL
+        && key.code == KeyCode::Char('g')
+        && let Some(effects) = app.stop_active_handoff_batch()
+    {
+        return effects;
+    }
     if app.view_kind() == ViewKind::Thread
         && let Some(request) = app.current_pending_request()
     {

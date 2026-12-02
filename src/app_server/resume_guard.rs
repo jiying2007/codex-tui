@@ -73,7 +73,11 @@ impl RegistryHandle {
         self.jump_to_transcript_hit(hit)
     }
 
-    fn verify_observed_thread(&self, observed: &BackendStatus, id: &ThreadId) -> Result<()> {
+    pub(super) fn verify_observed_thread(
+        &self,
+        observed: &BackendStatus,
+        id: &ThreadId,
+    ) -> Result<()> {
         // Preserve the old visible closed-actor error instead of disguising it as
         // a target mismatch; never enqueue into an already closed actor.
         ensure!(

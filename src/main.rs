@@ -22,6 +22,7 @@ mod runtime_commands;
 mod runtime_connection;
 mod runtime_doctor;
 mod runtime_external;
+mod runtime_history;
 mod runtime_input;
 mod runtime_local_edit;
 mod runtime_notifications;
@@ -334,6 +335,7 @@ async fn run_app(fake_mode: bool, target_override: Option<&str>) -> Result<()> {
                         apply_effects(&mut app, registry.as_ref(), &mut services, effects)?;
                     }
                     Event::Resize(cols, rows) => {
+                        app.invalidate_handoff_preview();
                         needs_render = true;
                         urgent_render = true;
                         if app.terminal_drawer_open {
@@ -355,7 +357,13 @@ async fn run_app(fake_mode: bool, target_override: Option<&str>) -> Result<()> {
                 let Some(event) = services.store.try_event() else {
                     break;
                 };
-                planning_dirty |= runtime_local_edit::apply_event(&mut app, event);
+                match event {
+                    StoreEvent::HandoffReserved { intent, result } => {
+                        let effects = app.finish_handoff_reservation(intent, result);
+                        apply_effects(&mut app, registry.as_ref(), &mut services, effects)?;
+                    }
+                    other => planning_dirty |= runtime_local_edit::apply_event(&mut app, other),
+                }
                 needs_render = true;
             }
 
@@ -387,6 +395,10 @@ async fn run_app(fake_mode: bool, target_override: Option<&str>) -> Result<()> {
             );
             apply_effects(&mut app, registry.as_ref(), &mut services, registry_effects)?;
             needs_render |= registry_changes.any;
+            if let Some(effects) = app.advance_handoff_batch(Instant::now()) {
+                needs_render = true;
+                apply_effects(&mut app, registry.as_ref(), &mut services, effects)?;
+            }
             if registry_changes.registry_projection {
                 let effects = reduce(&mut app, Action::RefreshGitProjections);
                 apply_effects(&mut app, registry.as_ref(), &mut services, effects)?;
@@ -594,6 +606,10 @@ fn drain_registry(
         let Some(event) = registry.try_recv_conversation() else {
             if registry.response_actor_finished() {
                 changes.any |= app.settle_stopped_actor(effects);
+                if let Some(stopped) = app.stop_active_handoff_batch() {
+                    effects.extend(stopped);
+                    changes.any = true;
+                }
                 changes.notification |= changes.any;
             }
             break;
@@ -607,6 +623,22 @@ fn drain_registry(
         changes.planning |= conversation_event_changes_planning(&event);
         changes.notification |= conversation_event_changes_notification(&event);
         changes.any = true;
+        if let Some(page) = runtime_history::conversation_event_page(&event)
+            && registry.matches_observed_scope(&app.backend_status)
+        {
+            if let Some(scope) = app.transcript_scope()
+                && let Some(error) = store.index_conversation_page(scope, page)
+            {
+                effects.extend(reduce(app, Action::MutationNotice(error)));
+            }
+            if let Some((target, home)) = app.handoff_observation_scope(page) {
+                effects.push(Effect::ObserveHandoff {
+                    target,
+                    home,
+                    page: Box::new(page.clone()),
+                });
+            }
+        }
         let action = match event {
             ConversationEvent::ThreadCreated {
                 thread_id,
@@ -619,31 +651,18 @@ fn drain_registry(
                 Action::ThreadLifecycleFailed { operation, error }
             }
             ConversationEvent::Loaded(page) => {
-                if registry.matches_observed_scope(&app.backend_status)
-                    && let Some(scope) = app.transcript_scope()
-                    && let Some(error) = store.index_conversation_page(scope, &page)
-                {
-                    effects.extend(reduce(app, Action::MutationNotice(error)));
-                }
+                app.observe_handoff_call(&page);
                 Action::ConversationLoaded(page)
             }
             ConversationEvent::OlderLoaded {
                 page,
                 turn_cursor,
                 item_cursor,
-            } => {
-                if registry.matches_observed_scope(&app.backend_status)
-                    && let Some(scope) = app.transcript_scope()
-                    && let Some(error) = store.index_conversation_page(scope, &page)
-                {
-                    effects.extend(reduce(app, Action::MutationNotice(error)));
-                }
-                Action::OlderConversationLoaded {
-                    page,
-                    turn_cursor,
-                    item_cursor,
-                }
-            }
+            } => Action::OlderConversationLoaded {
+                page,
+                turn_cursor,
+                item_cursor,
+            },
             ConversationEvent::OlderFailed {
                 thread_id,
                 turn_cursor,
@@ -662,12 +681,6 @@ fn drain_registry(
                 Action::TranscriptSearchLoaded(results)
             }
             ConversationEvent::TranscriptSearchJumpLoaded { page, item_id } => {
-                if registry.matches_observed_scope(&app.backend_status)
-                    && let Some(scope) = app.transcript_scope()
-                    && let Some(error) = store.index_conversation_page(scope, &page)
-                {
-                    effects.extend(reduce(app, Action::MutationNotice(error)));
-                }
                 Action::TranscriptSearchLoadedPage { page, item_id }
             }
             ConversationEvent::TranscriptSearchFailed { query, error } => {
@@ -688,11 +701,16 @@ fn drain_registry(
             ConversationEvent::PromptSubmitted {
                 thread_id,
                 request_id,
-                ..
-            } => Action::PromptSubmitted {
-                thread_id,
-                request_id,
-            },
+                turn_id,
+            } => {
+                if let Some(effect) = app.handoff_native_receipt(&thread_id, request_id, turn_id) {
+                    effects.push(effect);
+                }
+                Action::PromptSubmitted {
+                    thread_id,
+                    request_id,
+                }
+            }
             ConversationEvent::PromptFailed {
                 thread_id,
                 request_id,
@@ -1069,6 +1087,59 @@ fn apply_effects(
                             )
                         )),
                     );
+                }
+            }
+            Effect::ReserveHandoff(intent) => {
+                if let Err(error) = store.submit(move |store| {
+                    let result = store.reserve_handoff(&intent);
+                    StoreEvent::HandoffReserved { intent, result }
+                }) {
+                    app.handoff_storage_uncertain(&error);
+                }
+            }
+            Effect::SubmitHandoff {
+                thread_id,
+                request_id,
+                text,
+                expected_cwd,
+            } => {
+                let result = match registry {
+                    Some(handle) => handle.submit_handoff(
+                        &app.backend_status,
+                        thread_id.clone(),
+                        request_id,
+                        text,
+                        expected_cwd,
+                    ),
+                    None => Err(anyhow::anyhow!("native backend unavailable")),
+                };
+                if let Err(error) = result {
+                    reduce(
+                        app,
+                        Action::PromptFailed {
+                            thread_id,
+                            request_id,
+                            error: error.to_string(),
+                        },
+                    );
+                }
+            }
+            Effect::RecordHandoff {
+                intent,
+                index,
+                turn_id,
+            } => {
+                if let Err(error) = store.submit(move |store| {
+                    StoreEvent::HandoffRecorded(store.record_handoff(&intent, index, &turn_id))
+                }) {
+                    app.handoff_storage_uncertain(&error);
+                }
+            }
+            Effect::ObserveHandoff { target, home, page } => {
+                if let Err(error) = store.submit(move |store| {
+                    StoreEvent::HandoffObserved(store.observe_handoff(&target, &home, &page))
+                }) {
+                    app.handoff_storage_uncertain(&error);
                 }
             }
             Effect::LinkWorkrefSession { key, session } => {

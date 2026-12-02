@@ -66,6 +66,20 @@ jobs:
           --binary target/debug/codex-tui
           --output "${{ runner.temp }}/terminal-regression/conversation-viewport"
           --source-sha "$CODEX_TUI_PTY_SOURCE_SHA"
+      - name: Verify direct collaboration keyboard and durable native receipt
+        timeout-minutes: 2
+        run: >-
+          python3 -O scripts/testing/handoff_regression.py
+          --binary target/debug/codex-tui
+          --output "${{ runner.temp }}/terminal-regression/handoff"
+          --source-sha "$CODEX_TUI_PTY_SOURCE_SHA"
+      - name: Verify external CLI writer discovery and read-only history
+        timeout-minutes: 2
+        run: >-
+          python3 -O scripts/testing/external_writer_regression.py
+          --binary target/debug/codex-tui
+          --output "${{ runner.temp }}/terminal-regression/external-writer"
+          --source-sha "$CODEX_TUI_PTY_SOURCE_SHA"
       - name: Verify quiet visual alerts across language, viewport and presentation
         timeout-minutes: 4
         run: >-

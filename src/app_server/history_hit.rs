@@ -25,7 +25,7 @@ async fn load_exact_hit(
         )
         .await
         .context("read transcript search thread metadata")?;
-    let title = parse_thread_title(&metadata);
+    let title = local_writer::read_title(rpc, &hit.thread_id, &metadata)?;
     let mut budget = PageBudget::with_deadline(SEARCH_TOTAL_TIMEOUT);
     let mut cursor = None;
     loop {

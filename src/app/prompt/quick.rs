@@ -13,6 +13,7 @@ pub(in crate::app) fn open(state: &mut AppState) -> Vec<Effect> {
         View::Thread(id) | View::Review(id) | View::Workspace(id) => Some(id.clone()),
         View::Scratch(_) => None,
     };
+    let id = id.filter(|id| state.native_write_allowed(id));
     let Some(id) = id else { return vec![] };
     if !matches!(state.view, View::Thread(_)) {
         state.quick_prompt_return_view = Some(state.view.clone());

@@ -51,6 +51,7 @@ pub(crate) fn apply_event(app: &mut AppState, event: StoreEvent) -> bool {
             if app.workref_link_pending {
                 app.workref_link_outcome_unknown(error.clone());
             }
+            app.handoff_worker_stopped(&error);
             if let Some(ticket) = app.pending_local_edit_ticket() {
                 app.finish_local_edit_write(ticket, Err(error.clone()));
             }
@@ -81,6 +82,12 @@ pub(crate) fn apply_event(app: &mut AppState, event: StoreEvent) -> bool {
                 }
             }
         },
+        StoreEvent::HandoffReserved { .. } => {
+            // Reservation is handled by the main loop, which owns the native actor.
+            app.handoff_storage_uncertain("handoff reservation was not routed");
+        }
+        StoreEvent::HandoffRecorded(result) => app.finish_handoff_record(result),
+        StoreEvent::HandoffObserved(result) => app.finish_handoff_observation(result),
         StoreEvent::Notice(Some(error)) => {
             reduce(app, Action::MutationNotice(error));
         }

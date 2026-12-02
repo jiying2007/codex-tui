@@ -1,6 +1,5 @@
 use super::*;
 use crate::domain::classify_cwd;
-
 impl AppState {
     pub fn new(threads: Vec<ThreadSummary>) -> Self {
         let (thread_index_by_id, thread_indices_by_cwd) = build_thread_indexes(&threads);
@@ -50,6 +49,8 @@ impl AppState {
             operator_local: Default::default(),
             workref_link_intent: None,
             workref_link_pending: false,
+            handoff_state: Default::default(),
+            handoff_batch: None,
             workref_ledger: Arc::new(WorkRefLedger::default()),
             workref_unavailable: false,
             conversations: BTreeMap::new(),

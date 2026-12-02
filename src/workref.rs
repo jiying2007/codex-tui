@@ -4,6 +4,11 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub mod cli;
+pub mod delivery;
+mod replies;
+pub mod report;
+mod source_call;
+pub use source_call::SourceCallRef;
 #[cfg(test)]
 mod tests;
 
@@ -80,9 +85,15 @@ pub struct HandoffRef {
     pub from_alias: String,
     pub to_alias: String,
     pub summary: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<usize>,
     /// Prepared is NOT transmitted. Acknowledged requires a manual receipt.
     pub status: String,
     pub receipt: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub observed_assistant_items: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_call: Option<SourceCallRef>,
 }
 
 fn bounded(label: &str, value: &str, limit: usize) -> Result<()> {
@@ -247,8 +258,14 @@ impl WorkItem {
         for evidence in &self.evidence {
             evidence.validate()?;
         }
-        for handoff in &self.handoffs {
+        for (index, handoff) in self.handoffs.iter().enumerate() {
             handoff.validate(&self.sessions)?;
+            self.validate_reply(
+                handoff.reply_to,
+                &handoff.from_alias,
+                &handoff.to_alias,
+                index,
+            )?;
         }
         Ok(())
     }
@@ -329,7 +346,14 @@ impl HandoffRef {
         one_of(
             "handoff status",
             &self.status,
-            &["prepared", "acknowledged", "unknown"],
+            &[
+                "prepared",
+                "acknowledged",
+                "unknown",
+                "submitted",
+                "completed",
+                "failed",
+            ],
         )?;
         if self.status == "acknowledged" {
             safe_reference(
@@ -337,12 +361,21 @@ impl HandoffRef {
                 self.receipt.as_deref().unwrap_or(""),
                 2048,
             )?;
+        } else if matches!(self.status.as_str(), "submitted" | "completed" | "failed") {
+            let turn = self
+                .receipt
+                .as_deref()
+                .and_then(|value| value.strip_prefix("native-turn:"))
+                .unwrap_or("");
+            bounded("native turn receipt", turn, 160)?;
         } else {
             ensure!(
                 self.receipt.is_none(),
-                "receipt only valid for an acknowledged handoff"
+                "receipt only valid for an acknowledged or natively submitted handoff"
             );
         }
+        delivery::validate_observed_items(self)?;
+        source_call::validate_receipt(self)?;
         Ok(())
     }
 }
@@ -425,34 +458,6 @@ impl WorkRefLedger {
         Ok(())
     }
 
-    pub fn prepare_handoff(
-        &mut self,
-        key: &str,
-        from_alias: String,
-        to_alias: String,
-        summary: String,
-    ) -> Result<usize> {
-        let item = self.item_mut(key)?;
-        let candidate = HandoffRef {
-            from_alias,
-            to_alias,
-            summary,
-            status: "prepared".into(),
-            receipt: None,
-        };
-        candidate.validate(&item.sessions)?;
-        if let Some(index) = item.handoffs.iter().position(|h| {
-            h.from_alias == candidate.from_alias
-                && h.to_alias == candidate.to_alias
-                && h.summary == candidate.summary
-        }) {
-            return Ok(index);
-        }
-        ensure!(item.handoffs.len() < MAX_REFS, "too many handoffs");
-        item.handoffs.push(candidate);
-        Ok(item.handoffs.len() - 1)
-    }
-
     pub fn acknowledge_handoff(&mut self, key: &str, index: usize, receipt: String) -> Result<()> {
         let item = self.item_mut(key)?;
         let handoff = item
@@ -461,7 +466,7 @@ impl WorkRefLedger {
             .ok_or_else(|| anyhow::anyhow!("handoff index not found"))?;
         safe_reference("manual acknowledgment receipt", &receipt, 2048)?;
         ensure!(
-            handoff.status == "prepared"
+            matches!(handoff.status.as_str(), "prepared" | "unknown")
                 || (handoff.status == "acknowledged"
                     && handoff.receipt.as_deref() == Some(receipt.as_str())),
             "cannot overwrite a finalized handoff receipt"
