@@ -1,6 +1,6 @@
 use super::*;
 use crate::backend::{CodexBackend, FakeBackend};
-
+mod external;
 fn idle_app() -> AppState {
     let mut threads = FakeBackend::seeded().snapshot().threads;
     for thread in &mut threads {

@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 
 #[cfg(target_os = "linux")]
 mod linux;
+mod reconcile;
+pub(super) use reconcile::{reconcile_scan, scan_failed};
 
 pub(super) fn local_home(
     target: &ResolvedAppServerTarget,

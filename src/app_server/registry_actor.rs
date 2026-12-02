@@ -20,7 +20,7 @@ pub(super) async fn run_registry_actor(
     writer_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut writer_scan = JoinSet::new();
     let mut writer_read_cursor = None;
-    let mut missing_writer_reads = BTreeSet::new();
+    let mut missing_writer_cursor = None;
     let mut pending_requests: BTreeMap<RpcRequestId, PendingServerRequest> = BTreeMap::new();
     let mut goal_supported: Option<bool> = None;
     let mut search_generation = 0_u64;
@@ -57,10 +57,12 @@ pub(super) async fn run_registry_actor(
         // otherwise the actor can immediately enter another 5-second RPC.
         let semantic_backlog = rpc.has_queued_messages();
         let desired_subscriptions = subscriptions::desired(&watched_threads, &pending_requests);
+        let read_only_before = rpc.subscriptions.read_only_count();
         let subscription_action = (!semantic_backlog)
             .then(|| rpc.subscriptions.next_action(&desired_subscriptions))
             .flatten()
             .filter(|(_, subscribe)| !*subscribe || command_rx.is_empty());
+        hydration_pending_publish |= read_only_before != rpc.subscriptions.read_only_count();
         let subscription_deadline = rpc.subscriptions.deadline();
         let registry_page_can_advance =
             (hydration.is_some() || reconcile.is_some() || loaded_hydration.is_some())
@@ -397,30 +399,15 @@ pub(super) async fn run_registry_actor(
             }
             result = writer_scan.join_next(), if !semantic_backlog && !writer_scan.is_empty() => {
                 match result {
-                    Some(Ok(Ok(mut ids))) => {
-                        // Loaded inventory and confirmed subscriptions belong to this
-                        // actor. A kernel writer is not a claim of model activity.
-                        ids.retain(|id| !rpc.subscriptions.confirmed(id)
-                            && threads.get(id).is_none_or(|thread| thread.metadata.loaded != Some(true)));
-                        missing_writer_reads.retain(|id| ids.contains(id));
-                        let changed = rpc.subscriptions.set_writer_locks(ids.clone());
-                        mark_optional_capability(&mut status, "local-writer-lock-observation", true);
-                        if hydration.is_none() && reconcile.is_none() && loaded_hydration.is_none()
-                            && let Some(id) = ids.iter().find(|id| !threads.contains_key(*id)
-                                && !missing_writer_reads.contains(*id)).cloned()
-                        {
-                            missing_writer_reads.insert(id.clone());
-                            if let Ok(thread) = local_writer::read_missing_thread(&mut rpc, &id).await {
-                                threads.insert(id, thread);
-                                hydration_pending_publish = true;
-                            }
-                        }
-                        hydration_pending_publish |= changed;
+                    Some(Ok(Ok(ids))) => {
+                        hydration_pending_publish |= local_writer::reconcile_scan(
+                            &mut rpc, &mut threads, &mut status, ids,
+                            hydration.is_none() && reconcile.is_none() && loaded_hydration.is_none(),
+                            &mut missing_writer_cursor,
+                        ).await;
                     }
                     _ => {
-                        // Failure is not evidence that all writers have exited.
-                        mark_optional_capability(&mut status, "local-writer-lock-observation", false);
-                        hydration_pending_publish = true;
+                        hydration_pending_publish |= local_writer::scan_failed(&mut status);
                     }
                 }
             }

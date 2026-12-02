@@ -12,6 +12,10 @@ impl Subscriptions {
         changed
     }
 
+    pub(in crate::app_server) fn read_only_count(&self) -> usize {
+        self.read_only.len()
+    }
+
     pub(super) fn mark_read_only(&mut self, id: &str) {
         self.read_only.insert(id.to_owned());
     }

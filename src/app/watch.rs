@@ -42,18 +42,16 @@ pub(super) fn reconcile(state: &mut AppState, mut effects: Vec<Effect>) -> Vec<E
             // Only inspect already watched threads; no global 50k-thread scan.
             if state.thread_index_by_id.contains_key(id) || state.unregistered_watches.contains(id)
             {
-                let active_runtime = state
+                let runtime = state
                     .thread_index_by_id
                     .get(id)
                     .and_then(|index| state.threads.get(*index))
-                    .is_some_and(|thread| {
-                        matches!(
-                            &thread.runtime,
-                            RuntimeStatus::Working | RuntimeStatus::WaitingHuman
-                        )
-                    });
-                let active_turn = state.active_history_watches.contains(id);
-                if active_runtime || active_turn {
+                    .map(|thread| &thread.runtime);
+                let active = matches!(
+                    runtime,
+                    Some(RuntimeStatus::Working | RuntimeStatus::WaitingHuman)
+                ) || state.active_history_watches.contains(id);
+                if active && runtime != Some(&RuntimeStatus::ExternalWriter) {
                     owners.insert(id.clone());
                 }
             }

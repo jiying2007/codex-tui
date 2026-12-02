@@ -42,7 +42,7 @@ for line in sys.stdin:
                   "codexHome": str(home / "codex")}
     elif method == "thread/list":
         result = {"data": [row for key, row in rows.items()
-                           if mode != "kernel-missing" or key != thread], "nextCursor": None}
+                           if mode not in ("kernel-missing", "deferred") or key != thread], "nextCursor": None}
     elif method == "thread/loaded/list":
         result = {"data": [], "nextCursor": None}
     elif method == "thread/goal/get":
@@ -54,9 +54,12 @@ for line in sys.stdin:
     elif method == "thread/unsubscribe":
         result = {"status": "notSubscribed"}
     elif method == "thread/read":
+        if mode == "deferred" and ident == thread and not (home / "persisted").exists():
+            emit({"id": request["id"], "error": {"code": -32600, "message": "thread not yet persisted"}})
+            continue
         result = {"thread": rows[ident]}
     elif method == "thread/turns/list":
-        result = {"data": [{"id": "external-turn", "status": "completed"}], "nextCursor": None}
+        result = {"data": [{"id": "external-turn", "status": "inProgress" if mode == "leave" else "completed"}], "nextCursor": None}
     elif method == "thread/items/list":
         body = "UPDATED_EXTERNAL_HISTORY" if (home / "update").exists() else "EXTERNAL_HISTORY"
         result = {"data": [{"turnId": "external-turn",
@@ -113,6 +116,14 @@ def case(binary, output, mode):
         try:
             app.wait(lambda: "total" in app.screen() and "HISTORICAL_" in app.screen(),
                      "native registry missing")
+            if mode == "deferred":
+                app.wait(lambda: "WRITERS PARTIAL" in app.screen() and any(
+                    row["method"] == "thread/read" and row["params"].get("threadId") == THREAD
+                    for row in records(log)), "unresolved writer coverage not visible")
+                require(not any("OWNED" in line and TITLE in line for line in app.screen().splitlines()),
+                        "unresolved native metadata was fabricated")
+                (output / "partial.screen.txt").write_text(app.screen(), encoding="utf-8")
+                (home / "persisted").touch()
             if mode != "conflict":
                 app.wait(lambda: any("OWNED" in line and TITLE in line for line in app.screen().splitlines()),
                          "held writer outside recent window missing")
@@ -129,6 +140,20 @@ def case(binary, output, mode):
             require("Read-only" in app.screen(), "external writer opened writable composer")
             (home / "update").touch()
             app.wait(lambda: "UPDATED_EXTERNAL_HISTORY" in app.screen(), "read-only snapshot did not refresh")
+            if mode == "deferred":
+                require("WRITERS PARTIAL" not in app.screen(), "recovered coverage still marked partial")
+            if mode == "leave":
+                app.send(b"\x1b")
+                app.wait(lambda: "Mission Control" in app.screen() and "Read-only" not in app.screen(),
+                         "read-only view could not be left")
+                app.drain(3.5)
+                def reads():
+                    return sum(row["method"] == "thread/read" and row["params"].get("threadId") == THREAD
+                               for row in records(log))
+                before = reads()
+                app.drain(4)
+                require(reads() == before, "external in-progress history retained a background watch")
+                (output / "left.screen.txt").write_text(app.screen(), encoding="utf-8")
             result = app.finish(signal.SIGTERM)
             trace = records(log)
             validate_wire(trace, mode)
@@ -154,7 +179,7 @@ def main():
                "sourceSha": args.source_sha, "binarySha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
                "fixtureOnly": True, "realCodexQualification": False, "checks": []}
     try:
-        for mode in ("kernel", "kernel-missing", "conflict"):
+        for mode in ("kernel", "kernel-missing", "conflict", "deferred", "leave"):
             output = args.output / mode
             output.mkdir()
             receipt["checks"].append(case(binary, output, mode))
