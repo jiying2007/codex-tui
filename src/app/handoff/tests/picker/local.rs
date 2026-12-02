@@ -42,19 +42,16 @@ fn unlinked_send_creates_only_exact_local_pair_after_consent() {
     assert_eq!(item.sessions.len(), 2);
     assert_eq!(item.handoffs[index].status, "unknown");
     assert!(intent.reserve(&mut ledger).is_err());
-    let reverse = DeliveryIntent::new_local_pair(
-        &ledger,
-        intent.to.clone(),
-        intent.from.clone(),
-    )
-    .unwrap();
+    let reverse =
+        DeliveryIntent::new_local_pair(&ledger, intent.to.clone(), intent.from.clone()).unwrap();
     assert_eq!(reverse.key, intent.key);
     assert_eq!(reverse.to_alias, intent.from_alias);
     let effects = app.finish_handoff_reservation(intent.clone(), Ok((ledger, index)));
-    assert!(effects.iter().any(|effect| matches!(
-        effect,
-        Effect::SubmitHandoff { .. }
-    )));
+    assert!(
+        effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::SubmitHandoff { .. }))
+    );
 }
 
 #[test]

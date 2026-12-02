@@ -4,8 +4,8 @@ use anyhow::{Result, ensure};
 
 mod observation;
 mod pair;
-pub use pair::LOCAL_ROLE;
 pub(super) use observation::validate_observed_items;
+pub use pair::LOCAL_ROLE;
 
 /// Captured local references and the exact recipient CWD shown to the operator.
 /// This is not an authorization token; the live actor must recheck the recipient.
@@ -35,7 +35,10 @@ impl DeliveryIntent {
             }
             item
         } else {
-            ensure!(ledger.items.len() < super::MAX_ITEMS, "local ledger is full");
+            ensure!(
+                ledger.items.len() < super::MAX_ITEMS,
+                "local ledger is full"
+            );
             template
                 .as_ref()
                 .ok_or_else(|| anyhow::anyhow!("work item no longer exists"))?

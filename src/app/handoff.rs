@@ -50,8 +50,7 @@ impl AppState {
             && self.planning_store_error.is_none()
             && self.workref_scope_identity().is_some()
             && self.selected_local_target().is_some_and(|source| {
-                source.kind == SourceKind::CodexThread
-                    && self.local_target_live(&source)
+                source.kind == SourceKind::CodexThread && self.local_target_live(&source)
             })
     }
 

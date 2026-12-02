@@ -40,11 +40,8 @@ impl AppState {
             if self.handoff_recipient_cwd(&to).is_none() {
                 continue;
             }
-            let Ok(intent) = DeliveryIntent::new_local_pair(
-                &self.workref_ledger,
-                from.clone(),
-                to,
-            ) else {
+            let Ok(intent) = DeliveryIntent::new_local_pair(&self.workref_ledger, from.clone(), to)
+            else {
                 continue;
             };
             let title = crate::text::truncate_display(
@@ -83,11 +80,15 @@ impl AppState {
         );
         intent.validate(&self.workref_ledger)?;
         anyhow::ensure!(
-            !self.workref_ledger.items.get(&intent.key).is_some_and(|item| {
-                item.handoffs.iter().any(|handoff| {
-                    intent.matches(handoff) && handoff.status != "prepared"
-                })
-            }),
+            !self
+                .workref_ledger
+                .items
+                .get(&intent.key)
+                .is_some_and(|item| {
+                    item.handoffs
+                        .iter()
+                        .any(|handoff| intent.matches(handoff) && handoff.status != "prepared")
+                }),
             "this handoff already has a receipt or uncertain outcome"
         );
         Ok(intent)

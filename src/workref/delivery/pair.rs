@@ -90,7 +90,8 @@ impl DeliveryIntent {
             self.key.clone(),
             None,
         )?;
-        item.sessions.insert(self.from_alias.clone(), self.from.clone());
+        item.sessions
+            .insert(self.from_alias.clone(), self.from.clone());
         item.sessions.insert(self.to_alias.clone(), self.to.clone());
         item.validate()?;
         Ok(item)
