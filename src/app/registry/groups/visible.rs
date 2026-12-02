@@ -46,7 +46,7 @@ impl AppState {
                     let owner = &self.threads[root];
                     if displayed_positions < REGISTRY_RECENT_LIMIT
                         || owner.pinned
-                        || owner.runtime.prioritized_live()
+                        || owner.prioritized_live()
                         || self.thread_needs_attention(root)
                         || groups[root].2 > 0
                         || root == self.selected
@@ -60,7 +60,7 @@ impl AppState {
                 let thread = &self.threads[index];
                 if index != root
                     && (thread.pinned
-                        || thread.runtime.prioritized_live()
+                        || thread.prioritized_live()
                         || self.thread_needs_attention(index)
                         || index == self.selected)
                 {
@@ -75,7 +75,7 @@ impl AppState {
             let thread = &self.threads[index];
             (
                 std::cmp::Reverse(self.thread_needs_attention(index) || groups[index].2 > 0),
-                std::cmp::Reverse(thread.runtime.prioritized_live()),
+                std::cmp::Reverse(thread.prioritized_live()),
                 std::cmp::Reverse(thread.pinned),
                 std::cmp::Reverse(recency[index]),
                 &thread.id.0,
@@ -100,10 +100,11 @@ mod tests {
         }
         threads[60].runtime = RuntimeStatus::ExternalWriter;
         threads[61].runtime = RuntimeStatus::Working;
+        threads[61].metadata.loaded = Some(true);
         let app = AppState::new(threads);
         let rows = app.visible_indices();
         assert!(rows.contains(&60));
         assert!(rows.contains(&61));
-        assert!(app.threads[rows[0]].runtime.prioritized_live());
+        assert!(app.threads[rows[0]].prioritized_live());
     }
 }

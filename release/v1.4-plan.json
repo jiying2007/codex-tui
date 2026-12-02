@@ -421,7 +421,8 @@
     "src/app_server/subscriptions/external.rs": 73,
     "src/app_server/local_writer.rs": 178,
     "src/app_server/local_writer/linux.rs": 146,
-    "src/app/registry/groups/visible.rs": 129
+    "src/app/registry/groups/visible.rs": 129,
+    "src/app_server/local_writer/tests.rs": 68
   },
   "ratchetPolicy": {
     "baseline": "inherit v1.3 Search & Multi-Target ceilings; feature work may only add bounded module-specific ceilings",

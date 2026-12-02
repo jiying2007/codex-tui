@@ -235,9 +235,9 @@ pub(super) fn render_thread(frame: &mut Frame<'_>, app: &AppState, thread_id: &s
     );
     render_item_scrollbar(frame, chunks[1], scrollbar.0, scrollbar.1, scrollbar.2);
 
-    let (composer_title, composer_text) = if thread.is_some_and(|thread| {
-        thread.runtime == crate::domain::RuntimeStatus::ExternalWriter
-    }) && pending_request.is_none()
+    let (composer_title, composer_text) = if thread
+        .is_some_and(|thread| thread.runtime == crate::domain::RuntimeStatus::ExternalWriter)
+        && pending_request.is_none()
     {
         (
             tr(app, " Read-only · external writer ", " 只读 · 其他 Codex 进程占用 "),

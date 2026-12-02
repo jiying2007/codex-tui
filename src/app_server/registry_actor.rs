@@ -105,8 +105,19 @@ pub(super) async fn run_registry_actor(
                     }
                     BackendCommand::LoadConversation(thread_id) => {
                         if !watched_threads.contains(&thread_id.0) { continue; }
-                        emit_conversation_load(&mut rpc, thread_id.clone(), &conversation_tx).await;
+                        let readable = rpc.ensure_readable(&thread_id).await;
                         hydration_pending_publish |= rpc.subscriptions.external_writer(&thread_id.0);
+                        match readable {
+                            Ok(()) if watched_threads.contains(&thread_id.0) => {
+                                emit_conversation_load(&mut rpc, thread_id, &conversation_tx).await;
+                            }
+                            Ok(()) => {}
+                            Err(error) => {
+                                send_conversation_event(&conversation_tx, ConversationEvent::Failed {
+                                    thread_id, error: format!("subscribe to conversation: {error}"),
+                                }).await;
+                            }
+                        }
                     }
                     BackendCommand::LoadOlderConversation {
                         thread_id,
@@ -726,7 +737,12 @@ pub(super) async fn run_registry_actor(
 
         if hydration_pending_publish && !rpc.has_queued_messages() {
             generation = generation.saturating_add(1);
-            let _ = tx.send(local_writer::snapshot(generation, &threads, &status, &rpc.subscriptions));
+            let _ = tx.send(local_writer::snapshot(
+                generation,
+                &threads,
+                &status,
+                &rpc.subscriptions,
+            ));
             hydration_pending_publish = false;
         }
     }

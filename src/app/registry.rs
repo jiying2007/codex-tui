@@ -16,7 +16,8 @@ impl AppState {
     }
 
     pub(super) fn writable_current_thread_id(&self) -> Option<&ThreadId> {
-        self.current_thread_id().filter(|id| self.native_write_allowed(id))
+        self.current_thread_id()
+            .filter(|id| self.native_write_allowed(id))
     }
 
     pub fn visible_indices(&self) -> Vec<usize> {

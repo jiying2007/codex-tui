@@ -179,10 +179,6 @@ pub enum RuntimeStatus {
 }
 
 impl RuntimeStatus {
-    pub const fn prioritized_live(&self) -> bool {
-        matches!(self, Self::Working | Self::WaitingHuman | Self::ExternalWriter)
-    }
-
     pub const fn label(&self) -> &'static str {
         match self {
             Self::Working => "WORKING",
@@ -245,6 +241,15 @@ pub struct ThreadSummary {
 }
 
 impl ThreadSummary {
+    pub fn prioritized_live(&self) -> bool {
+        self.runtime == RuntimeStatus::ExternalWriter
+            || (self.metadata.loaded == Some(true)
+                && matches!(
+                    self.runtime,
+                    RuntimeStatus::Working | RuntimeStatus::WaitingHuman
+                ))
+    }
+
     pub fn display_title(&self) -> &str {
         self.alias.as_deref().unwrap_or(&self.title)
     }

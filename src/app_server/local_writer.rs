@@ -35,11 +35,15 @@ pub(super) fn scan(home: &Path) -> Result<BTreeSet<String>> {
 }
 
 pub(super) fn is_writer_conflict(error: &anyhow::Error, id: &str) -> bool {
-    error.downcast_ref::<RpcResponseError>().is_some_and(|error| {
-        error.method == "thread/resume"
-            && error.code == Some(-32600)
-            && error.message.contains(&format!("thread {id} already has an active writer"))
-    })
+    error
+        .downcast_ref::<RpcResponseError>()
+        .is_some_and(|error| {
+            error.method == "thread/resume"
+                && error.code == Some(-32600)
+                && error
+                    .message
+                    .contains(&format!("thread {id} already has an active writer"))
+        })
 }
 
 pub(super) fn snapshot(
@@ -57,15 +61,18 @@ pub(super) fn snapshot(
     projection
 }
 
-pub(super) async fn read_missing_thread(
-    rpc: &mut RpcSession,
-    id: &str,
-) -> Result<ThreadSummary> {
+pub(super) async fn read_missing_thread(rpc: &mut RpcSession, id: &str) -> Result<ThreadSummary> {
     let metadata = rpc
-        .request("thread/read", json!({"threadId": id, "includeTurns": false}))
+        .request(
+            "thread/read",
+            json!({"threadId": id, "includeTurns": false}),
+        )
         .await?;
     let wire: ThreadWire = serde_json::from_value(
-        metadata.get("thread").cloned().context("missing native thread")?,
+        metadata
+            .get("thread")
+            .cloned()
+            .context("missing native thread")?,
     )?;
     anyhow::ensure!(wire.id == id, "local writer identity was not confirmed");
     Ok(normalize_thread(wire, None))
@@ -102,11 +109,13 @@ pub(super) async fn refresh_one(
     cursor: &mut Option<String>,
 ) {
     let ids = watches.snapshot();
-    let candidates = ids.iter().filter(|id| rpc.subscriptions.external_writer(id));
+    let mut candidates = ids
+        .iter()
+        .filter(|id| rpc.subscriptions.external_writer(id));
     let next = candidates
         .clone()
         .find(|id| cursor.as_ref().is_none_or(|last| *id > last))
-        .or_else(|| candidates.into_iter().next())
+        .or_else(|| candidates.next())
         .cloned();
     if let Some(id) = next {
         *cursor = Some(id.clone());
@@ -117,42 +126,4 @@ pub(super) async fn refresh_one(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_exact_resume_writer_conflicts_are_read_only_witnesses() {
-        for (method, code, text, expected) in [
-            ("thread/resume", -32600, "thread a already has an active writer", true),
-            ("thread/resume", -32600, "thread b already has an active writer", false),
-            ("thread/read", -32600, "thread a already has an active writer", false),
-            ("thread/resume", -32602, "thread a already has an active writer", false),
-            ("thread/resume", -32600, "thread a not found", false),
-        ] {
-            let error = anyhow::Error::new(RpcResponseError {
-                method: method.into(),
-                code: Some(code),
-                message: text.into(),
-            });
-            assert_eq!(is_writer_conflict(&error, "a"), expected);
-        }
-    }
-
-    #[test]
-    fn only_local_stdio_with_absolute_observed_home_can_scan_kernel_locks() {
-        let mut status = BackendStatus::fake();
-        status.codex_home = Some("/home/user/.codex".into());
-        let target = ResolvedAppServerTarget::implicit_local(None);
-        assert_eq!(local_home(&target, &status).is_some(), cfg!(target_os = "linux"));
-        let remote = ResolvedAppServerTarget {
-            name: "remote".into(),
-            endpoint: ResolvedAppServerEndpoint::WebSocket {
-                url: "ws://example.invalid".into(),
-                auth_token: None,
-            },
-        };
-        assert!(local_home(&remote, &status).is_none());
-        status.codex_home = Some("relative".into());
-        assert!(local_home(&target, &status).is_none());
-    }
-}
+mod tests;

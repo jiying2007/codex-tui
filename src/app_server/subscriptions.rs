@@ -80,9 +80,10 @@ impl Subscriptions {
             .iter()
             .find(|id| {
                 !self.external_writer(id)
-                    && self.entries
-                    .get(*id)
-                    .is_none_or(|entry| !entry.confirmed && !entry.blocked)
+                    && self
+                        .entries
+                        .get(*id)
+                        .is_none_or(|entry| !entry.confirmed && !entry.blocked)
                     && (self.entries.contains_key(*id) || self.capacity().is_ok())
             })
             .map(|id| (ThreadId::new(id.clone()), true))

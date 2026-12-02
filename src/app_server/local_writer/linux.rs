@@ -118,7 +118,10 @@ mod tests {
         let writer = File::create(directory.join(format!("{live}.lock"))).unwrap();
         File::create(directory.join(format!("{stale}.lock"))).unwrap();
         writer.try_lock().unwrap();
-        assert_eq!(scan(root.path()).unwrap(), BTreeSet::from([live.to_owned()]));
+        assert_eq!(
+            scan(root.path()).unwrap(),
+            BTreeSet::from([live.to_owned()])
+        );
         drop(writer);
         assert!(scan(root.path()).unwrap().is_empty());
         assert!(directory.join(format!("{live}.lock")).exists());
