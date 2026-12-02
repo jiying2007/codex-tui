@@ -37,6 +37,7 @@ fn armed() -> AppState {
     let page = source_page(&app, "inProgress", ConversationItemKind::Assistant, "");
     reduce(&mut app, Action::ConversationLoaded(page));
     reduce(&mut app, Action::BeginHandoffDelivery);
+    app.toggle_handoff_advanced();
     reduce(&mut app, Action::InputText("BUG17 !#0".into()));
     assert!(reduce(&mut app, Action::CommitInput).is_empty());
     let preview = app.handoff_preview_lines().join("\n");
@@ -110,7 +111,9 @@ fn call_uses_exact_source_evidence_and_returns_one_fixed_receipt() {
         app.handoff_native_receipt(&recipient, ticket, "return-turn".into())
             .is_some()
     );
-    reply.record_turn(&mut ledger, index, "return-turn").unwrap();
+    reply
+        .record_turn(&mut ledger, index, "return-turn")
+        .unwrap();
     app.finish_handoff_record(Ok(ledger.clone()));
     ledger.item_mut("BUG17").unwrap().handoffs[index].status = "completed".into();
     app.finish_handoff_observation(Ok(ledger));
@@ -128,7 +131,10 @@ fn arbitrary_text_user_items_and_wrong_index_cannot_trigger_call() {
     for (kind, text) in [
         (ConversationItemKind::User, "CODEX_TUI_CALL BUG17 #0"),
         (ConversationItemKind::Assistant, "CODEX_TUI_CALL BUG17 #1"),
-        (ConversationItemKind::Assistant, "prefix CODEX_TUI_CALL BUG17 #0"),
+        (
+            ConversationItemKind::Assistant,
+            "prefix CODEX_TUI_CALL BUG17 #0",
+        ),
     ] {
         let mut app = armed();
         complete_source(&mut app, kind, text);

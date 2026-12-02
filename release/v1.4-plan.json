@@ -407,7 +407,10 @@
     "src/app/handoff/batch/call.rs": 311,
     "src/workref/source_call.rs": 50,
     "src/workref/report/handoff.rs": 37,
-    "src/app/handoff/tests/batch/call.rs": 155
+    "src/app/handoff/tests/batch/call.rs": 155,
+    "src/app/handoff/picker.rs": 341,
+    "src/runtime_input/local_input.rs": 41,
+    "src/app/handoff/tests/picker.rs": 106
   },
   "ratchetPolicy": {
     "baseline": "inherit v1.3 Search & Multi-Target ceilings; feature work may only add bounded module-specific ceilings",

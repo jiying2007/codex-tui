@@ -8,7 +8,7 @@ pub(super) fn render(frame: &mut Frame<'_>, app: &AppState) {
     let width = usize::from(area.width.saturating_sub(2));
     let mut lines = vec![
         format!("> {}", app.input_buffer),
-        "KEY ALIAS text / #index / @index reply / #0,#1 / !#index call; Esc".into(),
+        app.handoff_editor_hint(),
     ];
     lines.extend(app.handoff_preview_lines());
     if let Some(notice) = &app.mutation_notice {
@@ -34,7 +34,7 @@ pub(super) fn render(frame: &mut Frame<'_>, app: &AppState) {
     app.set_handoff_preview_visible(fits);
     if !fits {
         wrapped = vec![Line::from(
-            "Resize terminal to see the complete preview. SEND disabled.",
+            "Resize terminal to see the complete preview. Send disabled.",
         )];
     }
     frame.render_widget(Clear, area);

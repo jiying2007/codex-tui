@@ -17,6 +17,7 @@ fn reply_editor_requires_original_recipient_and_previews_correlated_message() {
     );
     app.view = View::Thread(app.threads[1].id.clone());
     reduce(&mut app, Action::BeginHandoffDelivery);
+    app.toggle_handoff_advanced();
     reduce(&mut app, Action::InputText("BUG17 @0 result".into()));
     assert!(reduce(&mut app, Action::CommitInput).is_empty());
     let lines = app.handoff_preview_lines().join("\n");

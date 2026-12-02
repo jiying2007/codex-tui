@@ -172,8 +172,7 @@ impl AppState {
         if !batch.active()
             || batch.cancelled
             || page.thread_id.0 != source.thread_id
-            || (batch.cursor != 0
-                && !matches!(self.handoff_state, HandoffState::Reserving(_)))
+            || (batch.cursor != 0 && !matches!(self.handoff_state, HandoffState::Reserving(_)))
         {
             return;
         }
@@ -200,7 +199,11 @@ impl AppState {
             }
             _ => Decision::Rejected,
         };
-        if let Some(call) = self.handoff_batch.as_mut().and_then(|batch| batch.call.as_mut()) {
+        if let Some(call) = self
+            .handoff_batch
+            .as_mut()
+            .and_then(|batch| batch.call.as_mut())
+        {
             if !matches!(&call.decision, Decision::Rejected) {
                 call.decision = decision;
             }

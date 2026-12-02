@@ -10,6 +10,7 @@ use codex_tui::{
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 mod composer_keys;
+mod local_input;
 pub(crate) fn handle_paste(app: &mut AppState, text: String) -> Vec<Effect> {
     if text.is_empty() || app.request_details_open() {
         return vec![];
@@ -148,20 +149,7 @@ pub(crate) fn handle_key(app: &mut AppState, key: KeyEvent) -> Vec<Effect> {
         return reduce(app, action);
     }
     if app.input_mode != InputMode::Normal {
-        let action = match key.code {
-            KeyCode::Esc => Action::CancelInput,
-            KeyCode::Enter if plain => Action::CommitInput,
-            KeyCode::Backspace => Action::InputBackspace,
-            KeyCode::Char(character)
-                if !key.modifiers.intersects(
-                    KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER,
-                ) =>
-            {
-                Action::InputChar(character)
-            }
-            _ => return vec![],
-        };
-        return reduce(app, action);
+        return local_input::handle(app, key, plain);
     }
 
     if key.modifiers == KeyModifiers::CONTROL

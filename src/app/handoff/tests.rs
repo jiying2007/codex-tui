@@ -58,6 +58,7 @@ fn configured() -> AppState {
 
 fn preview(app: &mut AppState) {
     reduce(app, Action::BeginHandoffDelivery);
+    app.toggle_handoff_advanced();
     assert_eq!(app.input_mode, InputMode::HandoffDelivery);
     reduce(app, Action::InputText("BUG17 mcu inspect r3".into()));
     assert!(reduce(app, Action::CommitInput).is_empty());
@@ -175,18 +176,6 @@ fn pending_or_acknowledged_prompt_blocks_reservation_until_history() {
     );
 }
 
-#[test]
-fn picker_shows_prepared_index_without_copying_summary_into_list() {
-    let mut app = configured();
-    let mut ledger = app.workref_ledger.as_ref().clone();
-    ledger
-        .prepare_handoff("BUG17", "soc".into(), "mcu".into(), "inspect r3".into())
-        .unwrap();
-    app.install_workrefs(Some(ledger));
-    reduce(&mut app, Action::BeginHandoffDelivery);
-    let lines = app.handoff_preview_lines().join("\n");
-    assert!(lines.contains("BUG17 #0: soc -> mcu [prepared]"));
-    assert!(!lines.contains("inspect r3"));
-}
 mod batch;
+mod picker;
 mod replies;

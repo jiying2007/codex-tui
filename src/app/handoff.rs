@@ -4,6 +4,7 @@ use crate::workref::{SessionRef, delivery::DeliveryIntent};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub(super) mod batch;
+mod picker;
 
 #[derive(Debug, Default)]
 pub(super) struct PreviewVisibility(AtomicBool);
@@ -21,11 +22,13 @@ pub(super) enum HandoffState {
     Select {
         origin: ThreadId,
         scope: (String, String),
+        picker: Option<Box<picker::Picker>>,
     },
     Preview {
         origin: ThreadId,
         intent: Box<DeliveryIntent>,
         visible: PreviewVisibility,
+        quick: bool,
     },
     Reserving(Box<DeliveryIntent>),
     Sending {
@@ -62,9 +65,12 @@ impl AppState {
         let Some(scope) = self.workref_scope_identity() else {
             return;
         };
+        let origin = ThreadId::new(source.value);
+        let picker = Some(Box::new(self.handoff_picker(&origin)));
         self.handoff_state = HandoffState::Select {
-            origin: ThreadId::new(source.value),
+            origin,
             scope,
+            picker,
         };
         self.input_buffer.clear();
         self.mutation_notice = None;
@@ -223,7 +229,11 @@ impl AppState {
 
     pub(super) fn commit_handoff_delivery(&mut self) -> Vec<Effect> {
         match self.handoff_state.clone() {
-            HandoffState::Select { origin, scope } => {
+            HandoffState::Select {
+                origin,
+                scope,
+                picker,
+            } => {
                 if !self.handoff_origin_current(&origin)
                     || self.workref_scope_identity().as_ref() != Some(&scope)
                 {
@@ -231,13 +241,21 @@ impl AppState {
                     self.handoff_notice("source or Target/Home changed; no message sent");
                     return vec![];
                 }
-                match self.handoff_preview_plan(&origin, &self.input_buffer) {
+                let quick = picker.is_some();
+                let plan = if let Some(picker) = picker {
+                    self.picker_intent(&origin, &picker)
+                        .map(|intent| (intent, None))
+                } else {
+                    self.handoff_preview_plan(&origin, &self.input_buffer)
+                };
+                match plan {
                     Ok((intent, batch)) => {
                         self.handoff_batch = batch;
                         self.handoff_state = HandoffState::Preview {
                             origin,
                             intent: Box::new(intent),
                             visible: PreviewVisibility::default(),
+                            quick,
                         };
                         self.input_buffer.clear();
                         self.mutation_notice = None;
@@ -249,14 +267,15 @@ impl AppState {
                 origin,
                 intent,
                 visible,
+                quick,
             } => {
-                if !visible.0.load(Ordering::Relaxed)
-                    || self.input_buffer != self.handoff_confirmation()
-                {
-                    self.handoff_notice(format!(
-                        "type {} after reviewing the complete preview",
-                        self.handoff_confirmation()
-                    ));
+                let confirmed = if quick {
+                    self.input_buffer.is_empty()
+                } else {
+                    self.input_buffer == self.handoff_confirmation()
+                };
+                if !visible.0.load(Ordering::Relaxed) || !confirmed {
+                    self.handoff_notice(self.handoff_editor_hint());
                     return vec![];
                 }
                 if !self.handoff_origin_current(&origin)
@@ -312,7 +331,7 @@ impl AppState {
         if let Some(lines) = self.batch_preview_lines() {
             return lines;
         }
-        if let HandoffState::Preview { intent, .. } = &self.handoff_state {
+        if let HandoffState::Preview { intent, quick, .. } = &self.handoff_state {
             let mut lines = vec![
                 "REVIEW EXACT RECIPIENT / 核对准确接收方".into(),
                 format!("Target: {}", intent.to.target_identity),
@@ -322,49 +341,26 @@ impl AppState {
                 "Message (user-selected text only):".into(),
             ];
             lines.extend(intent.message().lines().map(str::to_owned));
-            lines.push("SEND = one native turn; no automatic retry or steering".into());
+            lines.push(if *quick {
+                local_text(
+                    self.language,
+                    "Enter = send once; Esc cancels",
+                    "Enter 确认发送一次；Esc 取消",
+                )
+                .into()
+            } else {
+                "SEND = one native turn; no automatic retry or steering".into()
+            });
             return lines;
         }
-        let Some(origin) = self.selected_local_target() else {
-            return vec![];
-        };
-        let mut lines = Vec::new();
-        for (key, alias, item) in self
-            .manual_workrefs_for_thread(&origin.value)
-            .into_iter()
-            .take(3)
+        if let HandoffState::Select {
+            picker: Some(picker),
+            ..
+        } = &self.handoff_state
         {
-            let peers = item
-                .sessions
-                .keys()
-                .filter(|peer| peer.as_str() != alias)
-                .take(4)
-                .cloned()
-                .collect::<Vec<_>>()
-                .join(", ");
-            lines.push(format!("{key} [{alias}] · peers: {peers}"));
-            for (index, handoff) in item
-                .handoffs
-                .iter()
-                .enumerate()
-                .rev()
-                .filter(|(_, h)| h.from_alias == alias || h.to_alias == alias)
-                .take(2)
-            {
-                lines.push(format!(
-                    "  {key} #{index}: {} -> {} [{}]{}",
-                    handoff.from_alias,
-                    handoff.to_alias,
-                    handoff.status,
-                    handoff
-                        .reply_to
-                        .map(|parent| format!(" reply to #{parent}"))
-                        .unwrap_or_default()
-                ));
-            }
+            return picker.lines(self.language);
         }
-        lines.push("More references and receipts: workref report --key KEY".into());
-        lines
+        self.advanced_handoff_lines()
     }
 
     /// Only the committed reservation from this invocation may lead to one send.

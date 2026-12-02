@@ -32,6 +32,7 @@ fn batch_app() -> AppState {
 
 fn confirm(app: &mut AppState) -> Box<DeliveryIntent> {
     reduce(app, Action::BeginHandoffDelivery);
+    app.toggle_handoff_advanced();
     reduce(app, Action::InputText("BUG17 #0,#1".into()));
     assert!(reduce(app, Action::CommitInput).is_empty());
     let preview = app.handoff_preview_lines().join("\n");
