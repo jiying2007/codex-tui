@@ -210,6 +210,7 @@ def run_case(binary, output, mode):
                 app.wait(completed, "durable result receipt missing")
             else:
                 app.wait(lambda: "handoff outcome unknown" in app.screen(), "drift was not rejected")
+                (output / "drift-rejected.screen.txt").write_text(app.screen(), encoding="utf-8")
             data = ledger(home)
             key = validate_ledger(data, home, mode == "success")
             validate_wire(trace_rows(log), mode == "success")

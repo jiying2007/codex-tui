@@ -5,7 +5,7 @@ use crate::conversation::{
 };
 use crate::domain::{ThreadId, ThreadUiState};
 use ratatui::{Terminal, backend::TestBackend};
-
+mod notice;
 fn page(text: &str) -> ConversationPage {
     ConversationPage {
         thread_id: ThreadId::new("viewport-thread"),

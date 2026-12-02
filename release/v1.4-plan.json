@@ -414,7 +414,8 @@
     "src/workref/delivery/pair.rs": 110,
     "src/app/handoff/picker/advanced.rs": 59,
     "src/app/handoff/picker/local.rs": 107,
-    "src/app/handoff/tests/picker/local.rs": 113
+    "src/app/handoff/tests/picker/local.rs": 113,
+    "src/ui/thread/tests/notice.rs": 50
   },
   "ratchetPolicy": {
     "baseline": "inherit v1.3 Search & Multi-Target ceilings; feature work may only add bounded module-specific ceilings",

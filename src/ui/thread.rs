@@ -305,6 +305,21 @@ pub(super) fn render_thread(frame: &mut Frame<'_>, app: &AppState, thread_id: &s
             .scroll((composer_top, 0)),
         chunks[2],
     );
+    // A directed handoff may fail in another thread: keep its operator notice
+    // visible here without replacing the native approval controls.
+    if pending_request.is_none()
+        && app.input_mode == InputMode::Normal
+        && let Some(notice) = &app.mutation_notice
+    {
+        frame.render_widget(
+            Paragraph::new(crate::text::truncate_display(
+                notice,
+                usize::from(chunks[3].width),
+            )),
+            chunks[3],
+        );
+        return;
+    }
     frame.render_widget(
         Paragraph::new(tr(
             app,
