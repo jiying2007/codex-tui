@@ -1,0 +1,70 @@
+name: native-writer-evidence
+on:
+  push:
+    branches: [evidence/native-writer-a67c4291]
+    paths:
+      - '.github/workflows/native-writer-evidence.yml'
+      - 'scripts/testing/native_writer_evidence.py'
+permissions:
+  contents: read
+concurrency:
+  group: native-writer-evidence-a67c4291
+  cancel-in-progress: false
+jobs:
+  native-offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      SOURCE_SHA: a67c429118b03f05228c1f0118ab002d40095e41
+      SOURCE_TREE: a14061ab1878d4aa2e95359ccf2be7a2445dfbf6
+      CODEX_TUI_GIT_SHA: a67c429118b03f05228c1f0118ab002d40095e41
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: a67c429118b03f05228c1f0118ab002d40095e41
+          path: reviewed
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+      - name: Bind frozen source identity and build exact candidate
+        run: |
+          set -euo pipefail
+          test "$(git -C reviewed rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git -C reviewed rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          cargo build --locked --manifest-path reviewed/Cargo.toml --bin codex-tui
+      - name: Retrieve pinned official Codex package
+        run: |
+          set -euo pipefail
+          mkdir -m 700 "$RUNNER_TEMP/codex-native" "$RUNNER_TEMP/native-writer-evidence"
+          curl --fail --show-error --silent --location --max-time 150 --proto '=https' \
+            https://github.com/openai/codex/releases/download/rust-v0.171.0/codex-package-x86_64-unknown-linux-musl.tar.zst \
+            -o "$RUNNER_TEMP/codex-native.tar.zst"
+          echo '867e0f638a03bbbf922e1f77abd70d22e283e2a53f93281fca009ac8d0dee4e0  '"$RUNNER_TEMP/codex-native.tar.zst" | sha256sum -c -
+          tar --zstd -xf "$RUNNER_TEMP/codex-native.tar.zst" -C "$RUNNER_TEMP/codex-native"
+          test -x "$RUNNER_TEMP/codex-native/bin/codex"
+          "$RUNNER_TEMP/codex-native/bin/codex" --version
+      - name: Run two real native processes and actual TUI with no network
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          # Run as the ordinary runner UID inside a new network namespace.
+          # No model endpoint, credentials, external access or live user state.
+          sudo unshare --net -- bash -c '
+            set -euo pipefail
+            ip link set lo up
+            exec runuser -u "$1" -- env -i PATH=/usr/bin:/bin LANG=C.UTF-8 \
+              python3 -O "$2" --tui "$3" --codex "$4" --helpers "$5" \
+              --output "$6" --source-sha "$7" --source-tree "$8"
+          ' _ "$(id -un)" "$PWD/scripts/testing/native_writer_evidence.py" \
+            "$PWD/reviewed/target/debug/codex-tui" "$RUNNER_TEMP/codex-native/bin/codex" \
+            "$PWD/reviewed/scripts/testing" "$RUNNER_TEMP/native-writer-evidence" \
+            "$SOURCE_SHA" "$SOURCE_TREE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: native-writer-a67c4291
+          path: ${{ runner.temp }}/native-writer-evidence/
+          if-no-files-found: warn
+          retention-days: 30
