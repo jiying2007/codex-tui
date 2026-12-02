@@ -389,7 +389,12 @@
     "src/workref/delivery.rs": 315,
     "src/app/handoff/tests.rs": 192,
     "src/ui/overlays/handoff.rs": 47,
-    "src/ui/provenance/handoff.rs": 79
+    "src/ui/provenance/handoff.rs": 79,
+    "src/workref/replies.rs": 195,
+    "src/workref/delivery/tests.rs": 159,
+    "src/app/handoff/tests/replies.rs": 36,
+    "src/workref/report.rs": 158,
+    "src/workref/cli/handoff_text.rs": 92
   },
   "ratchetPolicy": {
     "baseline": "inherit v1.3 Search & Multi-Target ceilings; feature work may only add bounded module-specific ceilings",

@@ -119,7 +119,7 @@ impl AppState {
                 && session.codex_home == scope.1
                 && session.thread_id == origin.0
         };
-        let (from_alias, to_alias, summary) = if let Some(index) = selection.strip_prefix('#') {
+        let (from_alias, to_alias, summary, reply_to) = if let Some(index) = selection.strip_prefix('#') {
             let index: usize = index.parse()?;
             let handoff = item
                 .handoffs
@@ -134,6 +134,20 @@ impl AppState {
                 handoff.from_alias.clone(),
                 handoff.to_alias.clone(),
                 handoff.summary.clone(),
+                handoff.reply_to,
+            )
+        } else if let Some(index) = selection.strip_prefix('@') {
+            let index: usize = index.parse()?;
+            let (from, to) = item.reply_route(index)?;
+            anyhow::ensure!(
+                is_origin(&item.sessions[from]),
+                "select the original recipient to reply"
+            );
+            (
+                from.to_owned(),
+                to.to_owned(),
+                fields.next().unwrap_or_default().trim().to_string(),
+                Some(index),
             )
         } else {
             let mut matches = item
@@ -148,6 +162,7 @@ impl AppState {
                 alias.clone(),
                 selection.to_string(),
                 fields.next().unwrap_or_default().trim().to_string(),
+                None,
             )
         };
         let from = item
@@ -172,6 +187,7 @@ impl AppState {
             from: from.clone(),
             to: to.clone(),
             summary,
+            reply_to,
             expected_cwd,
         };
         intent.validate(&self.workref_ledger)?;
@@ -270,20 +286,17 @@ impl AppState {
 
     pub fn handoff_preview_lines(&self) -> Vec<String> {
         if let HandoffState::Preview { intent, .. } = &self.handoff_state {
-            return vec![
+            let mut lines = vec![
                 "REVIEW EXACT RECIPIENT / 核对准确接收方".into(),
                 format!("Target: {}", intent.to.target_identity),
                 format!("CODEX_HOME: {}", intent.to.codex_home),
                 format!("Thread: {}", intent.to.thread_id),
                 format!("CWD: {}", intent.expected_cwd),
                 "Message (user-selected text only):".into(),
-                format!(
-                    "[WorkRef {} / {} -> {}]",
-                    intent.key, intent.from_alias, intent.to_alias
-                ),
-                intent.summary.clone(),
-                "SEND = one native turn; no automatic retry or steering".into(),
             ];
+            lines.extend(intent.message().lines().map(str::to_owned));
+            lines.push("SEND = one native turn; no automatic retry or steering".into());
+            return lines;
         }
         let Some(origin) = self.selected_local_target() else {
             return vec![];
@@ -312,12 +325,18 @@ impl AppState {
                 .take(2)
             {
                 lines.push(format!(
-                    "  {key} #{index}: {} -> {} [{}]",
-                    handoff.from_alias, handoff.to_alias, handoff.status
+                    "  {key} #{index}: {} -> {} [{}]{}",
+                    handoff.from_alias,
+                    handoff.to_alias,
+                    handoff.status,
+                    handoff
+                        .reply_to
+                        .map(|parent| format!(" reply to #{parent}"))
+                        .unwrap_or_default()
                 ));
             }
         }
-        lines.push("More references and receipts: workref show --key KEY".into());
+        lines.push("More references and receipts: workref report --key KEY".into());
         lines
     }
 

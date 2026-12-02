@@ -1,25 +1,20 @@
 //! Scoped, read-only native and manual handoff receipt counts.
-use crate::workref::WorkItem;
+use crate::workref::{WorkItem, report::HandoffCounts};
 use ratatui::text::Line;
 
 pub(super) fn status_lines(item: &WorkItem, alias: &str) -> [Line<'static>; 3] {
-    let mut counts = [0_usize; 6];
-    for handoff in &item.handoffs {
-        if handoff.from_alias != alias && handoff.to_alias != alias {
-            continue;
-        }
-        let index = match handoff.status.as_str() {
-            "prepared" => 0,
-            "acknowledged" => 1,
-            "unknown" => 2,
-            "submitted" => 3,
-            "completed" => 4,
-            "failed" => 5,
-            _ => continue,
-        };
-        counts[index] += 1;
-    }
-    let [prepared, ack, unknown, submitted, completed, failed] = counts;
+    let HandoffCounts {
+        prepared,
+        acknowledged: ack,
+        unknown,
+        submitted,
+        completed,
+        failed,
+    } = HandoffCounts::count(
+        item.handoffs
+            .iter()
+            .filter(|handoff| handoff.from_alias == alias || handoff.to_alias == alias),
+    );
     [
         Line::from(format!("  H: prepared={prepared} ack={ack}")),
         Line::from(format!("  unknown={unknown} submitted={submitted}")),
@@ -54,6 +49,7 @@ mod tests {
                 from_alias: "soc".into(),
                 to_alias: "mcu".into(),
                 summary: status.into(),
+                reply_to: None,
                 status: status.into(),
                 receipt: None,
             });
@@ -62,6 +58,7 @@ mod tests {
             from_alias: "other".into(),
             to_alias: "test".into(),
             summary: "unrelated".into(),
+            reply_to: None,
             status: "completed".into(),
             receipt: Some("native-turn:other-turn".into()),
         });

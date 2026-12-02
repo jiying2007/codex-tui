@@ -12,6 +12,7 @@ pub struct DeliveryIntent {
     pub from: SessionRef,
     pub to: SessionRef,
     pub summary: String,
+    pub reply_to: Option<usize>,
     pub expected_cwd: String,
 }
 
@@ -33,6 +34,12 @@ impl DeliveryIntent {
                 || self.from.thread_id != self.to.thread_id,
             "handoff requires distinct native sessions"
         );
+        item.validate_reply(
+            self.reply_to,
+            &self.from_alias,
+            &self.to_alias,
+            item.handoffs.len(),
+        )?;
         bounded("handoff summary", &self.summary, 320)?;
         bounded("recipient CWD", &self.expected_cwd, 512)?;
         ensure!(
@@ -56,19 +63,24 @@ impl DeliveryIntent {
     /// Only the selected summary is shared; no history, secrets, contracts or
     /// other attached evidence are implicitly copied across sessions.
     pub fn message(&self) -> String {
+        let reply = self
+            .reply_to
+            .map(|index| format!(" / reply to #{index}"))
+            .unwrap_or_default();
         format!(
-            "[WorkRef {} / {} -> {}]\n{}",
-            self.key, self.from_alias, self.to_alias, self.summary
+            "[WorkRef {} / {} -> {}{}]\n{}",
+            self.key, self.from_alias, self.to_alias, reply, self.summary
         )
     }
 
     pub fn reserve(&self, ledger: &mut WorkRefLedger) -> Result<usize> {
         self.validate(ledger)?;
-        let index = ledger.prepare_handoff(
+        let index = ledger.prepare_correlated_handoff(
             &self.key,
             self.from_alias.clone(),
             self.to_alias.clone(),
             self.summary.clone(),
+            self.reply_to,
         )?;
         let handoff = &mut ledger.item_mut(&self.key)?.handoffs[index];
         ensure!(
@@ -107,6 +119,7 @@ impl DeliveryIntent {
         handoff.from_alias == self.from_alias
             && handoff.to_alias == self.to_alias
             && handoff.summary == self.summary
+            && handoff.reply_to == self.reply_to
     }
 }
 
@@ -184,132 +197,4 @@ pub fn observe_native_turns(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::conversation::{ConversationPage, ConversationTurn};
-    use crate::domain::ThreadId;
-    use crate::workref::WorkItem;
-
-    fn fixture() -> (WorkRefLedger, DeliveryIntent) {
-        let mut ledger = WorkRefLedger::default();
-        ledger
-            .add_item(
-                "TASK".into(),
-                WorkItem::new(
-                    "local-draft".into(),
-                    "robot".into(),
-                    "technical".into(),
-                    "TASK".into(),
-                    None,
-                )
-                .unwrap(),
-            )
-            .unwrap();
-        let from = SessionRef {
-            target_identity: "target-a".into(),
-            codex_home: "/home/a".into(),
-            thread_id: "thread-a".into(),
-            repository: "/repo/a".into(),
-            role: "source".into(),
-        };
-        let to = SessionRef {
-            target_identity: "target-b".into(),
-            codex_home: "/home/b".into(),
-            thread_id: "thread-b".into(),
-            repository: "/repo/b".into(),
-            role: "recipient".into(),
-        };
-        ledger
-            .add_session("TASK", "a".into(), from.clone())
-            .unwrap();
-        ledger.add_session("TASK", "b".into(), to.clone()).unwrap();
-        let intent = DeliveryIntent {
-            key: "TASK".into(),
-            from_alias: "a".into(),
-            to_alias: "b".into(),
-            from,
-            to,
-            summary: "inspect protocol revision".into(),
-            expected_cwd: "/repo/b".into(),
-        };
-        (ledger, intent)
-    }
-
-    #[test]
-    fn hidden_control_characters_cannot_authorize_delivery() {
-        let (mut ledger, mut intent) = fixture();
-        intent.summary = "visible\u{202e}hidden".into();
-        assert!(intent.reserve(&mut ledger).is_err());
-        assert!(ledger.items["TASK"].handoffs.is_empty());
-    }
-
-    #[test]
-    fn unknown_is_durable_and_cannot_be_reserved_again() {
-        let (mut ledger, intent) = fixture();
-        let index = intent.reserve(&mut ledger).unwrap();
-        assert_eq!(ledger.items["TASK"].handoffs[index].status, "unknown");
-        let mut reopened: WorkRefLedger =
-            serde_json::from_str(&serde_json::to_string(&ledger).unwrap()).unwrap();
-        reopened.validate().unwrap();
-        assert!(intent.reserve(&mut reopened).is_err());
-        assert_eq!(reopened, ledger);
-        let mut wrong = intent.clone();
-        wrong.to.codex_home = "/other".into();
-        assert!(wrong.record_turn(&mut reopened, index, "turn-a").is_err());
-        intent.record_turn(&mut reopened, index, "turn-a").unwrap();
-        reopened.validate().unwrap();
-        assert!(intent.record_turn(&mut reopened, index, "other").is_err());
-        assert_eq!(reopened.items["TASK"].handoffs[index].status, "submitted");
-    }
-
-    #[test]
-    fn only_exact_target_home_thread_and_turn_can_observe_terminal_state() {
-        let (mut ledger, intent) = fixture();
-        let index = intent.reserve(&mut ledger).unwrap();
-        intent.record_turn(&mut ledger, index, "turn-a").unwrap();
-        let mut page = ConversationPage {
-            thread_id: ThreadId::new("thread-b"),
-            title: None,
-            turns: vec![ConversationTurn {
-                id: "different".into(),
-                status: "completed".into(),
-                started_at: None,
-                completed_at: None,
-                error: None,
-            }],
-            items: vec![],
-            next_turn_cursor: None,
-            next_item_cursor: None,
-        };
-        assert!(!observe_native_turns(
-            &mut ledger,
-            "target-b",
-            "/home/b",
-            &page
-        ));
-        page.turns[0].id = "turn-a".into();
-        assert!(!observe_native_turns(
-            &mut ledger,
-            "target-a",
-            "/home/b",
-            &page
-        ));
-        assert!(!observe_native_turns(
-            &mut ledger,
-            "target-b",
-            "/home/a",
-            &page
-        ));
-        assert!(observe_native_turns(
-            &mut ledger,
-            "target-b",
-            "/home/b",
-            &page
-        ));
-        assert_eq!(ledger.items["TASK"].handoffs[index].status, "completed");
-        assert_eq!(
-            ledger.items["TASK"].handoffs[index].receipt.as_deref(),
-            Some("native-turn:turn-a")
-        );
-    }
-}
+mod tests;

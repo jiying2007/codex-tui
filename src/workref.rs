@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 
 pub mod cli;
 pub mod delivery;
+mod replies;
+pub mod report;
 #[cfg(test)]
 mod tests;
 
@@ -81,6 +83,8 @@ pub struct HandoffRef {
     pub from_alias: String,
     pub to_alias: String,
     pub summary: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<usize>,
     /// Prepared is NOT transmitted. Acknowledged requires a manual receipt.
     pub status: String,
     pub receipt: Option<String>,
@@ -248,8 +252,14 @@ impl WorkItem {
         for evidence in &self.evidence {
             evidence.validate()?;
         }
-        for handoff in &self.handoffs {
+        for (index, handoff) in self.handoffs.iter().enumerate() {
             handoff.validate(&self.sessions)?;
+            self.validate_reply(
+                handoff.reply_to,
+                &handoff.from_alias,
+                &handoff.to_alias,
+                index,
+            )?;
         }
         Ok(())
     }
@@ -438,34 +448,6 @@ impl WorkRefLedger {
             item.evidence.push(evidence);
         }
         Ok(())
-    }
-
-    pub fn prepare_handoff(
-        &mut self,
-        key: &str,
-        from_alias: String,
-        to_alias: String,
-        summary: String,
-    ) -> Result<usize> {
-        let item = self.item_mut(key)?;
-        let candidate = HandoffRef {
-            from_alias,
-            to_alias,
-            summary,
-            status: "prepared".into(),
-            receipt: None,
-        };
-        candidate.validate(&item.sessions)?;
-        if let Some(index) = item.handoffs.iter().position(|h| {
-            h.from_alias == candidate.from_alias
-                && h.to_alias == candidate.to_alias
-                && h.summary == candidate.summary
-        }) {
-            return Ok(index);
-        }
-        ensure!(item.handoffs.len() < MAX_REFS, "too many handoffs");
-        item.handoffs.push(candidate);
-        Ok(item.handoffs.len() - 1)
     }
 
     pub fn acknowledge_handoff(&mut self, key: &str, index: usize, receipt: String) -> Result<()> {

@@ -188,3 +188,5 @@ fn picker_shows_prepared_index_without_copying_summary_into_list() {
     assert!(lines.contains("BUG17 #0: soc -> mcu [prepared]"));
     assert!(!lines.contains("inspect r3"));
 }
+
+mod replies;

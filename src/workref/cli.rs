@@ -4,6 +4,8 @@ use crate::sqlite_store::SqliteStore;
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
 
+mod handoff_text;
+
 const COMMANDS: &[&str] = &[
     "add",
     "session",
@@ -15,6 +17,8 @@ const COMMANDS: &[&str] = &[
     "show",
     "find",
     "handoff-text",
+    "reply",
+    "report",
 ];
 
 enum Command {
@@ -62,13 +66,25 @@ enum Command {
         key: String,
         index: usize,
     },
+    Reply {
+        key: String,
+        index: usize,
+        summary: String,
+    },
+    Report {
+        key: String,
+    },
 }
 
 impl Command {
     fn write(&self) -> bool {
         !matches!(
             self,
-            Self::List { .. } | Self::Show { .. } | Self::Find { .. } | Self::HandoffText { .. }
+            Self::List { .. }
+                | Self::Show { .. }
+                | Self::Find { .. }
+                | Self::HandoffText { .. }
+                | Self::Report { .. }
         )
     }
 }
@@ -265,6 +281,28 @@ fn parse(args: &[String]) -> Result<Command, String> {
                 json,
             }
         }
+        "reply" => {
+            let (m, _) = fields(args, &["--key", "--index", "--summary"], &[], false)?;
+            let index = take(&m, "--index")
+                .parse::<usize>()
+                .map_err(|_| "--index must be an unsigned integer")?;
+            let summary = take(&m, "--summary");
+            bounded("reply summary", &summary, 320).map_err(|e| e.to_string())?;
+            if crate::text::sanitize_inline(&summary) != summary {
+                return Err("reply contains unsafe or non-displayable text".into());
+            }
+            Command::Reply {
+                key: take(&m, "--key"),
+                index,
+                summary,
+            }
+        }
+        "report" => {
+            let (m, _) = fields(args, &["--key"], &[], true)?;
+            Command::Report {
+                key: take(&m, "--key"),
+            }
+        }
         "handoff-text" => {
             let (m, _) = fields(args, &["--key", "--index"], &[], false)?;
             let index = take(&m, "--index")
@@ -285,7 +323,9 @@ fn parse(args: &[String]) -> Result<Command, String> {
         | Command::Handoff { key, .. }
         | Command::Ack { key, .. }
         | Command::Show { key }
-        | Command::HandoffText { key, .. } => Some(key.as_str()),
+        | Command::HandoffText { key, .. }
+        | Command::Reply { key, .. }
+        | Command::Report { key } => Some(key.as_str()),
         Command::List { .. } | Command::Find { .. } => None,
     };
     if let Some(key) = key {
@@ -405,86 +445,22 @@ pub fn run_cli(args: &[String]) -> Result<i32> {
             return Ok(0);
         }
         Command::HandoffText { key, index } => {
-            let item = ledger
-                .items
-                .get(&key)
-                .ok_or_else(|| anyhow::anyhow!("unknown workref item"))?;
-            let handoff = item
-                .handoffs
-                .get(index)
-                .ok_or_else(|| anyhow::anyhow!("unknown handoff index"))?;
+            handoff_text::print(&ledger, &key, index)?;
+            return Ok(0);
+        }
+        Command::Report { key } => {
             println!(
-                "WORKREF: {} · {} / {} [{}] · MANUAL/UNVERIFIED",
-                item.provider,
-                crate::text::sanitize_inline(&item.space),
-                crate::text::sanitize_inline(&item.external_id),
-                item.kind
-            );
-            if let Some(url) = &item.url {
-                println!("ORIGINAL ITEM: {}", crate::text::sanitize_inline(url));
-            }
-            for (direction, alias) in [("FROM", &handoff.from_alias), ("TO", &handoff.to_alias)] {
-                let session = item
-                    .sessions
-                    .get(alias)
-                    .ok_or_else(|| anyhow::anyhow!("handoff session alias missing"))?;
-                println!(
-                    "{direction}: {} · repo {} · role {}",
-                    crate::text::sanitize_inline(alias),
-                    crate::text::sanitize_inline(&session.repository),
-                    crate::text::sanitize_inline(&session.role)
-                );
-                println!(
-                    "  TARGET: {}",
-                    crate::text::sanitize_inline(&session.target_identity)
-                );
-                println!(
-                    "  CODEX_HOME: {}",
-                    crate::text::sanitize_inline(&session.codex_home)
-                );
-                println!(
-                    "  THREAD: {}",
-                    crate::text::sanitize_inline(&session.thread_id)
-                );
-            }
-            println!(
-                "SUMMARY: {}",
-                crate::text::sanitize_inline(&handoff.summary)
-            );
-            if item.contracts.is_empty() {
-                println!("CONTRACT: none recorded (unverified)");
-            }
-            for contract in &item.contracts {
-                println!(
-                    "CONTRACT: {} {} @ {}{}",
-                    contract.kind,
-                    crate::text::sanitize_inline(&contract.source),
-                    crate::text::sanitize_inline(&contract.revision),
-                    contract
-                        .git_sha
-                        .as_deref()
-                        .map(|sha| format!(" git={sha}"))
-                        .unwrap_or_default()
-                );
-            }
-            if item.evidence.is_empty() {
-                println!("EVIDENCE: none recorded (not proof of passing)");
-            }
-            for evidence in &item.evidence {
-                println!(
-                    "EVIDENCE: {} {} @ {} · result={} · environment={} (as recorded)",
-                    evidence.kind,
-                    crate::text::sanitize_inline(&evidence.source),
-                    crate::text::sanitize_inline(&evidence.revision),
-                    evidence.result,
-                    crate::text::sanitize_inline(&evidence.environment)
-                );
-            }
-            println!(
-                "HANDOFF STATUS: {} (manual copy is not delivery; evidence is not independently verified)",
-                handoff.status
+                "{}",
+                serde_json::to_string_pretty(&report::collaboration_report(&ledger, &key)?)?
             );
             return Ok(0);
+        }
+        Command::Reply {
+            key,
+            index,
+            summary,
+        } => {
+            prepared_handoff = Some(ledger.prepare_reply(&key, index, summary)?);
         }
         Command::Add { key, item } => ledger.add_item(key, item)?,
         Command::Session {
@@ -605,5 +581,8 @@ mod tests {
         assert!(v(&["ack", "--key", "BUG1", "--index", "no", "--receipt", "r"]).is_err());
         assert!(v(&["show", "--key", "BUG1", "--json", "--json"]).is_err());
         assert!(v(&["list", "--target", "host-a"]).is_err());
+        assert!(v(&["report", "--key", "BUG1", "--json"]).is_ok());
+        assert!(v(&["report"]).is_err());
+        assert!(v(&["reply", "--key", "BUG1", "--index", "x", "--summary", "ok"]).is_err());
     }
 }
